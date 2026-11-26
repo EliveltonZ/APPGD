@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../../../context/AuthContext";
 import { useToast } from "../../../context/ToastContext";
-import { fetchAgenda } from "../../../services/agenda";
+import { fetchAgenda, salvarMargem } from "../../../services/agenda";
 import { montarAgenda } from "../../../features/agenda/engine/montar";
 import type { DadosAgenda } from "../../../features/agenda/engine/tipos";
 import { AgendaHeader } from "../../../features/agenda/components/AgendaHeader";
@@ -14,13 +14,27 @@ import { MenuBloco } from "../../../features/agenda/components/MenuBloco";
 import type { OpcaoMenu } from "../../../features/agenda/components/MenuBloco";
 import type { ResultadoBusca } from "../../../features/agenda/engine/busca";
 import { acharItem, paresDe } from "../../../features/agenda/detalhe";
+import { CHAVE_AVISO_DIA, deveAvisarHoje, lerErroApi } from "../../../features/agenda/acoes";
+import { PainelAgenda } from "../../../features/agenda/components/PainelAgenda";
+import type { PainelHandle } from "../../../features/agenda/components/PainelAgenda";
+import { ModalSemEstimativa } from "../../../features/agenda/components/ModalSemEstimativa";
+import { ModalAConferir } from "../../../features/agenda/components/ModalAConferir";
+import { ModalEstimativa } from "../../../features/agenda/components/ModalEstimativa";
+import { ModalPostos } from "../../../features/agenda/components/ModalPostos";
+import { ModalAvisos } from "../../../features/agenda/components/ModalAvisos";
 import "./Agenda.css";
 
 const UMA_HORA_MS = 3_600_000;
 const UM_MINUTO_MS = 60_000;
 
-/** Listas que abrem em janela (a Tarefa 12 implementa). */
+/** Listas que abrem em janela. */
 type Lista = "conferir" | "semEstimativa";
+/** Janela aberta (uma por vez, como o #modal do protótipo). A estimativa abre por cima dos detalhes. */
+type Janela =
+  | { tipo: Lista }
+  | { tipo: "estimativa"; oc: number }
+  | { tipo: "postos" }
+  | { tipo: "avisos"; hoje: string };
 /** Opções do botão direito no bloco. */
 type OpcaoBloco = "detalhes" | "par";
 
@@ -44,11 +58,18 @@ export function AgendaPage() {
   const [foco, setFoco] = useState<Foco | null>(null); // pedido para a grade rolar até um bloco
   // A caixa do mouse guarda a própria posição: a página não redesenha a cada movimento
   const dicaRef = useRef<DicaHandle>(null);
+  // Painel fixo por padrão (protótipo: só fica solto se a pessoa soltou)
   const [fixado, setFixado] = useState(() => {
-    try { return localStorage.getItem("agenda.painelFixado") === "1"; } catch { return false; }
+    try { return localStorage.getItem("agenda.painelFixado") !== "0"; } catch { return true; }
   });
+  const painelRef = useRef<PainelHandle>(null);
+  const [janela, setJanela] = useState<Janela | null>(null);
+  // Avisos do dia: dia (do servidor) da primeira busca do dia, à espera da agenda montada
+  const [avisoPendente, setAvisoPendente] = useState<string | null>(null);
+  const avisoVisto = useRef(false);
   const ultimaRef = useRef(0); // quando foi a última atualização bem-sucedida
   const emAndamento = useRef(false); // evita duas buscas ao mesmo tempo
+  const deNovo = useRef(false); // pedido de atualização durante outra: busca de novo no fim
 
   // Se montar a agenda falhar, não derruba a tela: fica sem agenda e mostra aviso
   const { agenda, erroMontar } = useMemo(() => {
@@ -73,17 +94,36 @@ export function AgendaPage() {
   const toastRef = useRef(toast);
   useEffect(() => { toastRef.current = toast; });
 
+  // Depois de gravar, a busca precisa acontecer mesmo se outra já estiver em andamento
+  // (senão a janela mostraria dados antigos): marca "de novo" e a busca em andamento repete no fim.
   const atualizar = useCallback(async () => {
-    if (emAndamento.current) return;
+    if (emAndamento.current) { deNovo.current = true; return; }
     emAndamento.current = true;
     setAtualizando(true);
     try {
-      setDados(await fetchAgenda());
-      ultimaRef.current = Date.now();
-      setAtualizadoEm(horaAgora());
-    } catch (e) {
-      // Erro: avisa e mantém os dados anteriores na tela
-      toastRef.current.error(e instanceof Error ? e.message : "Não foi possível atualizar a Agenda.");
+      do {
+        deNovo.current = false;
+        try {
+          const d = await fetchAgenda();
+          setDados(d);
+          ultimaRef.current = Date.now();
+          setAtualizadoEm(horaAgora());
+          // Primeira busca desta abertura: é a primeira entrada do dia? (data guardada no navegador)
+          if (!avisoVisto.current) {
+            avisoVisto.current = true;
+            const hoje = d.agora.slice(0, 10);
+            let ultimo: string | null = null;
+            try { ultimo = localStorage.getItem(CHAVE_AVISO_DIA); } catch { /* sem armazenamento */ }
+            if (deveAvisarHoje(ultimo, hoje)) {
+              try { localStorage.setItem(CHAVE_AVISO_DIA, hoje); } catch { /* sem armazenamento */ }
+              setAvisoPendente(hoje);
+            }
+          }
+        } catch (e) {
+          // Erro: avisa e mantém os dados anteriores na tela
+          toastRef.current.error(e instanceof Error ? e.message : "Não foi possível atualizar a Agenda.");
+        }
+      } while (deNovo.current);
     } finally {
       emAndamento.current = false;
       setAtualizando(false);
@@ -108,13 +148,36 @@ export function AgendaPage() {
     return () => document.removeEventListener("visibilitychange", aoVoltar);
   }, [atualizar]);
 
-  // ── Ganchos da Tarefa 12 (janelas de listas e de estimativa) ──
-  const abrirLista = useCallback((lista: Lista) => {
-    void lista; // a Tarefa 12 abre a janela "A conferir" ou "Sem estimativa"
-  }, []);
-  const abrirEstimativa = useCallback((oc: number) => {
-    void oc; // a Tarefa 12 abre a edição da estimativa desta O.C.
-  }, []);
+  // ── Janelas: listas, estimativa, postos e avisos do dia ──
+  const abrirLista = useCallback((lista: Lista) => setJanela({ tipo: lista }), []);
+  const abrirEstimativa = useCallback((oc: number) => setJanela({ tipo: "estimativa", oc }), []);
+  const fecharJanela = useCallback(() => setJanela(null), []);
+  const nSem = agenda?.semEstimativa.length ?? 0;
+  const nConferir = agenda ? agenda.aConferir.length + agenda.semPosto.length : 0;
+
+  // Ajustes durante o desenho (padrão do React para estado que depende de outro valor):
+  // - avisos do dia: só abre se há algo em Sem estimativa ou A conferir e nenhuma outra janela está aberta;
+  // - lista que ficou vazia fecha sozinha (protótipo: openSemModal/openCfModal sem itens).
+  if (avisoPendente && agenda) {
+    setAvisoPendente(null);
+    if ((nSem > 0 || nConferir > 0) && !janela) setJanela({ tipo: "avisos", hoje: avisoPendente });
+  }
+  if (agenda && ((janela?.tipo === "semEstimativa" && nSem === 0) || (janela?.tipo === "conferir" && nConferir === 0))) {
+    setJanela(null);
+  }
+
+  // Margem de segurança: grava e recalcula (a fila anda)
+  const gravarMargem = useCallback(async (dias: number): Promise<boolean> => {
+    try {
+      await salvarMargem(dias);
+    } catch (e) {
+      toastRef.current.error(lerErroApi(e).mensagem);
+      return false;
+    }
+    await atualizar();
+    return true;
+  }, [atualizar]);
+  const irHoje = useCallback(() => setFoco({ id: "", modo: "hoje" }), []);
 
   // ── Seleção, detalhes, menu e caixa do mouse ──
   const esconderDica = useCallback(() => dicaRef.current?.mover(null, 0, 0), []);
@@ -218,8 +281,23 @@ export function AgendaPage() {
         onAtualizar={() => void atualizar()}
         onAlternarFixar={alternarFixar}
         onEscolher={irPara}
+        onCadastroPostos={() => setJanela({ tipo: "postos" })}
+        onPinEntrar={() => painelRef.current?.entrar()}
+        onPinSair={() => painelRef.current?.sair()}
       />
       <main className="agenda-corpo">
+        {agenda && dados && (
+          <PainelAgenda
+            ref={painelRef}
+            agenda={agenda}
+            margem={dados.config.margemDias}
+            podeEditar={podeEditar}
+            fixado={fixado}
+            onAbrirLista={abrirLista}
+            onIrHoje={irHoje}
+            onSalvarMargem={gravarMargem}
+          />
+        )}
         {erroMontar && <p>Não foi possível montar a agenda com os dados recebidos. Clique em ↻ ou avise o responsável.</p>}
         {!agenda && !erroMontar && (atualizando ? <p>Carregando a Agenda…</p> : <p>Não foi possível carregar a Agenda. Use o botão ↻ para tentar de novo.</p>)}
         {agenda && dados && (
@@ -257,6 +335,33 @@ export function AgendaPage() {
           onIrParaPar={irParaPar}
           onEditarEstimativa={abrirEstimativa}
         />
+      )}
+      {janela && agenda && dados && (
+        <>
+          {janela.tipo === "semEstimativa" && (
+            <ModalSemEstimativa agenda={agenda} dados={dados} podeEditar={podeEditar} onFechar={fecharJanela} onSalvo={atualizar} />
+          )}
+          {janela.tipo === "conferir" && (
+            <ModalAConferir agenda={agenda} dados={dados} podeEditar={podeEditar} onFechar={fecharJanela} onSalvo={atualizar} />
+          )}
+          {janela.tipo === "estimativa" && (
+            <ModalEstimativa
+              key={janela.oc}
+              oc={janela.oc}
+              agenda={agenda}
+              dados={dados}
+              podeEditar={podeEditar}
+              onFechar={fecharJanela}
+              onSalvo={atualizar}
+            />
+          )}
+          {janela.tipo === "postos" && (
+            <ModalPostos dados={dados} podeEditar={podeEditar} onFechar={fecharJanela} onSalvo={atualizar} />
+          )}
+          {janela.tipo === "avisos" && (
+            <ModalAvisos hoje={janela.hoje} nSem={nSem} nConferir={nConferir} onAbrir={abrirLista} onFechar={fecharJanela} />
+          )}
+        </>
       )}
     </div>
   );

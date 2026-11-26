@@ -1,0 +1,161 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { DadosAgenda, Posto } from '../../src/features/agenda/engine/tipos.ts';
+import type { ItemConferir } from '../../src/features/agenda/engine/apontamentos.ts';
+import {
+  avisosDeTroca, candidatosDoPosto, deveAvisarHoje, lerDias, lerErroApi, lerMargem, listaAoColocar,
+  mensagemConferir, mensagemSemPosto, paraCampo, passamTxt, pessoasDoPosto, postoAtualDe, postosOrdenados,
+  quandoTxt, validarEstimativa, validarNovoPosto,
+} from '../../src/features/agenda/acoes.ts';
+
+const posto = (id: number, nome: string, setor: Posto['setor'], tipo: Posto['tipo'], ordem = id, ativo = true): Posto =>
+  ({ id, nome, setor, tipo, ordem, ativo });
+
+// 1 = M1 (Ana), 2 = M2 (vago), 3 = C1 (Carla), 4 = Bancada (Davi), 5 = Sem Mont./Custom.
+function dados(): Pick<DadosAgenda, 'postos' | 'postoUsuario' | 'usuarios'> {
+  return {
+    postos: [posto(3, 'C1', 'C', 'fixo', 1), posto(1, 'M1', 'M', 'fixo', 1), posto(2, 'M2', 'M', 'fixo', 2),
+      posto(4, 'Bancada Livre', 'F', 'bancada', 1), posto(5, 'Sem Mont./Custom.', 'F', 'avulsas', 2)],
+    postoUsuario: [
+      { usuario: 10, posto: 1, desde: null, ate: null },
+      { usuario: 11, posto: 3, desde: '2026-10-01 08:00:00', ate: null },
+      { usuario: 11, posto: 2, desde: null, ate: '2026-10-01 08:00:00' }, // passagem antiga, já fechada
+      { usuario: 12, posto: 4, desde: null, ate: null },
+    ],
+    usuarios: [{ id: 10, nome: 'Ana' }, { id: 11, nome: 'Carla' }, { id: 12, nome: 'Davi' }, { id: 13, nome: 'Bruno' }, { id: 130, nome: 'Zeca' }],
+  };
+}
+
+test('lerDias: dias de ¼ em ¼ viram quartos; vazio é null; recusa lixo e mais de 50 dias', () => {
+  assert.deepEqual(lerDias(''), { quartos: null });
+  assert.deepEqual(lerDias('  '), { quartos: null });
+  assert.deepEqual(lerDias('1'), { quartos: 4 });
+  assert.deepEqual(lerDias('0,25'), { quartos: 1 });
+  assert.deepEqual(lerDias('1.5'), { quartos: 6 });
+  assert.deepEqual(lerDias('0'), { quartos: 0 });
+  assert.deepEqual(lerDias('0,3'), { quartos: 1 }); // arredonda ao ¼ mais próximo, como o protótipo
+  assert.deepEqual(lerDias('50'), { quartos: 200 });
+  for (const ruim of ['-1', 'abc', '1e2', '1,5,5', '50,25', '9999']) assert.ok('erro' in lerDias(ruim), ruim);
+});
+
+test('paraCampo: quartos → dias no campo', () => {
+  assert.equal(paraCampo(null), '');
+  assert.equal(paraCampo(undefined), '');
+  assert.equal(paraCampo(6), '1.5');
+  assert.equal(paraCampo(0), '0');
+});
+
+test('validarEstimativa: envia os três campos; vazio = null; erro por campo', () => {
+  const r = validarEstimativa({ montagem: '2', paineis: '', acabamento: '0,5' });
+  assert.deepEqual(r, { envio: { montagem: 8, paineis: null, acabamento: 2 }, erros: {}, tudoZerado: false });
+  const e = validarEstimativa({ montagem: 'x', paineis: '1', acabamento: '-2' });
+  assert.equal(e.envio, null);
+  assert.deepEqual(Object.keys(e.erros).sort(), ['acabamento', 'montagem']);
+});
+
+test('validarEstimativa: zero ou vazio nos três pede confirmação e grava 0 nos três', () => {
+  for (const campos of [{ montagem: '', paineis: '', acabamento: '' }, { montagem: '0', paineis: '', acabamento: '0' }]) {
+    const r = validarEstimativa(campos);
+    assert.equal(r.tudoZerado, true);
+    assert.deepEqual(r.envio, { montagem: 0, paineis: 0, acabamento: 0 });
+  }
+});
+
+test('lerMargem: inteiro de 0 a 10, como o protótipo', () => {
+  assert.equal(lerMargem('3'), 3);
+  assert.equal(lerMargem(''), 0);
+  assert.equal(lerMargem('abc'), 0);
+  assert.equal(lerMargem('-4'), 0);
+  assert.equal(lerMargem('25'), 10);
+  assert.equal(lerMargem('2.7'), 2);
+});
+
+test('passamTxt: singular, plural e zero', () => {
+  assert.equal(passamTxt(0), '');
+  assert.equal(passamTxt(1), '1 bloco passa do prazo');
+  assert.equal(passamTxt(4), '4 blocos passam do prazo');
+});
+
+test('pessoasDoPosto e postoAtualDe usam só passagens abertas', () => {
+  const d = dados();
+  assert.deepEqual(pessoasDoPosto(d, 1), [10]);
+  assert.deepEqual(pessoasDoPosto(d, 2), []);
+  assert.equal(postoAtualDe(d, 11)?.nome, 'C1');
+  assert.equal(postoAtualDe(d, 13), null);
+});
+
+test('postosOrdenados: Montagem, Customização, Flexível e ordem', () => {
+  assert.deepEqual(postosOrdenados(dados().postos).map((p) => p.id), [1, 2, 3, 4, 5]);
+});
+
+test('candidatosDoPosto: fixo aceita quem não é da bancada; bancada só quem está sem posto', () => {
+  const d = dados();
+  assert.deepEqual(candidatosDoPosto(d, 2, '').map((x) => x.id), []); // busca vazia → nada
+  // M2 (fixo): Ana (M1), Carla (C1), Bruno e Zeca (sem posto); Davi está na bancada → fora
+  assert.deepEqual(candidatosDoPosto(d, 2, 'a').map((x) => x.id), [10, 11, 130]);
+  assert.deepEqual(candidatosDoPosto(d, 1, 'ana').map((x) => x.id), []); // Ana já está no M1
+  assert.deepEqual(candidatosDoPosto(d, 4, 'a').map((x) => x.id), [130]); // bancada: só sem posto
+  assert.deepEqual(candidatosDoPosto(d, 2, '13').map((x) => x.id), [13, 130]); // busca por ID
+});
+
+test('listaAoColocar: fixo troca a pessoa; bancada soma', () => {
+  const d = dados();
+  assert.deepEqual(listaAoColocar(d, 1, 13), [13]);
+  assert.deepEqual(listaAoColocar(d, 4, 13), [12, 13]);
+});
+
+test('avisosDeTroca: avisa quem sai de outro posto (texto do dono); sem posto não avisa', () => {
+  const d = dados();
+  assert.deepEqual(avisosDeTroca(d, 2, [10]), [
+    'Ana sai do M1 a partir de agora — os blocos que ela já fez continuam no M1.',
+  ]);
+  assert.deepEqual(avisosDeTroca(d, 2, [13]), []);
+  assert.deepEqual(avisosDeTroca(d, 1, [10]), []); // já está no posto
+});
+
+test('validarNovoPosto: obrigatórios, limite de 60 e ordem depois do último do setor', () => {
+  const ps = dados().postos;
+  assert.deepEqual(validarNovoPosto({ nome: '  M3 ', setor: 'M', tipo: 'fixo' }, ps).envio,
+    { nome: 'M3', setor: 'M', tipo: 'fixo', ordem: 3, ativo: true });
+  const r = validarNovoPosto({ nome: 'x'.repeat(61), setor: 'Z', tipo: 'outro' }, ps);
+  assert.equal(r.envio, null);
+  assert.deepEqual(Object.keys(r.erros).sort(), ['nome', 'setor', 'tipo']);
+  assert.ok(validarNovoPosto({ nome: ' ', setor: 'C', tipo: 'fixo' }, ps).erros.nome);
+});
+
+test('quandoTxt: manhã antes do meio-dia, tarde depois', () => {
+  assert.equal(quandoTxt('2026-11-26 09:10:00'), 'qui 26/11, manhã');
+  assert.equal(quandoTxt('2026-11-26 13:00:00'), 'qui 26/11, tarde');
+});
+
+test('mensagemConferir: um texto claro por motivo', () => {
+  const d = dados();
+  const item = (motivo: ItemConferir['motivo'], usuarioId: number | null = 13): ItemConferir =>
+    ({ oc: 501, setor: 'C', parte: 'paineis', usuarioId, inicio: '2026-11-26 09:10:00', motivo });
+  assert.equal(mensagemConferir(d, item('sem-posto')), 'Bruno iniciou customização · O.C. 501 em qui 26/11, manhã, mas não está em nenhum posto.');
+  assert.match(mensagemConferir(d, item('posto-invalido')), /^Bruno iniciou customização · O\.C\. 501 .*Revise o cadastro de postos\.$/);
+  assert.match(mensagemConferir(d, item('sem-responsavel', null)), /^Início de customização · O\.C\. 501 .*sem responsável/);
+  assert.match(mensagemConferir(d, item('fora-da-janela')), /fora do período que a agenda mostra/);
+});
+
+test('mensagemSemPosto: sem pessoa por setor; não cabe', () => {
+  assert.equal(mensagemSemPosto({ oc: 7, setor: 'M', motivo: 'sem-pessoa' }), 'Nenhum posto de Montagem tem pessoa — cadastre uma pessoa num posto.');
+  assert.equal(mensagemSemPosto({ oc: 7, setor: 'C', motivo: 'sem-pessoa' }), 'Nenhum posto de Customização tem pessoa — cadastre uma pessoa num posto.');
+  assert.equal(mensagemSemPosto({ oc: 7, setor: 'C', motivo: 'nao-cabe' }), 'O.C. 7 não cabe na agenda — revise a estimativa.');
+});
+
+test('deveAvisarHoje: uma vez por dia', () => {
+  assert.equal(deveAvisarHoje(null, '2026-11-26'), true);
+  assert.equal(deveAvisarHoje('2026-11-25', '2026-11-26'), true);
+  assert.equal(deveAvisarHoje('2026-11-26', '2026-11-26'), false);
+  assert.equal(deveAvisarHoje(null, ''), false); // dia do servidor inválido: não avisa
+});
+
+test('lerErroApi: 403, 400 com campos, 409 e outros', () => {
+  assert.equal(lerErroApi({ status: 403, message: 'Forbidden' }).mensagem, 'Você não tem permissão para editar a agenda.');
+  const r = lerErroApi({ status: 400, message: 'Dados inválidos', errors: { prazo: 'Pedido sem data de entrega', x: 3 } });
+  assert.deepEqual(r.campos, { prazo: 'Pedido sem data de entrega' });
+  assert.equal(lerErroApi({ status: 409, message: 'Posto já existe' }).mensagem, 'Posto já existe');
+  assert.equal(lerErroApi(new Error('falhou')).mensagem, 'falhou');
+  assert.equal(lerErroApi(null).mensagem, 'Não foi possível salvar. Tente de novo.');
+});

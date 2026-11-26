@@ -30,11 +30,12 @@ interface Props {
 
 /**
  * achado: rola até o bloco `id` (ou até o dia de `slot`, se ele não estiver desenhado) e faz piscar 2 vezes;
- * par: rola até o par do bloco selecionado e faz ele pular de novo.
+ * par: rola até o par do bloco selecionado e faz ele pular de novo;
+ * hoje: rola até o dia de hoje (botão "Ir para hoje" do painel; `id` não é usado).
  */
 export interface Foco {
   id: string;
-  modo: "achado" | "par";
+  modo: "achado" | "par" | "hoje";
   slot?: number;
 }
 
@@ -177,6 +178,7 @@ function AgendaGradeBase({ agenda, dados, selecionado, onSelecionar, onAbrirDeta
     const raiz = raizRef.current;
     if (!foco || focoFeito.current === foco || !raiz) return;
     focoFeito.current = foco;
+    if (foco.modo === "hoje") { rolarVertical(linhas.topo[agenda.hojeDia] ?? 0); return; }
     const pedacos = (id: string) => [...raiz.querySelectorAll<HTMLElement>(`.ag-quadro .seg[data-id="${CSS.escape(id)}"]`)];
     let els = foco.modo === "par" ? [...raiz.querySelectorAll<HTMLElement>(".ag-quadro .seg.par")] : pedacos(foco.id);
     let dia: number | null = null;

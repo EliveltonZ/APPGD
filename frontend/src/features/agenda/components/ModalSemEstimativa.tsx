@@ -1,0 +1,139 @@
+import { useMemo, useState } from "react";
+import type { Agenda } from "../engine/montar";
+import type { DadosAgenda } from "../engine/tipos";
+import type { CampoEstimativa } from "../acoes";
+import { SEM_PRAZO_TXT, paraCampo } from "../acoes";
+import type { Zerado } from "./useGravarEstimativa";
+import { useGravarEstimativa } from "./useGravarEstimativa";
+import { diaMes } from "../grade";
+import { JanelaAgenda } from "./JanelaAgenda";
+
+type Campos = Record<CampoEstimativa, string>;
+
+interface Props {
+  agenda: Agenda;
+  dados: Pick<DadosAgenda, "estimativas">;
+  podeEditar: boolean;
+  onFechar: () => void;
+  /** Depois de gravar: busca a agenda de novo. */
+  onSalvo: () => Promise<void>;
+}
+
+// Janela "Sem estimativa" (porta openSemModal do protótipo): lista os ambientes e permite
+// informar o tempo ali mesmo, em dias de ¼ em ¼.
+export function ModalSemEstimativa({ agenda, dados, podeEditar, onFechar, onSalvo }: Props) {
+  const [zerado, setZerado] = useState<Zerado | null>(null);
+
+  // Ordem do protótipo: prazo, depois O.C. (sem data de entrega por último)
+  const linhas = useMemo(() => [...agenda.semEstimativa].sort((a, b) => {
+    const pa = agenda.pedidos.get(a.oc)?.prazo ?? "9999", pb = agenda.pedidos.get(b.oc)?.prazo ?? "9999";
+    return (pa < pb ? -1 : pa > pb ? 1 : 0) || a.oc - b.oc;
+  }), [agenda]);
+
+  return (
+    <JanelaAgenda rotulo="Sem estimativa" larga onFechar={onFechar} onEsc={() => (zerado ? setZerado(null) : onFechar())}>
+      <h2>Sem estimativa ({linhas.length})</h2>
+      <p className="muted" style={{ margin: "0 0 12px" }}>
+        Informe o tempo estimado em dias (de ¼ em ¼). Deixe vazio ou zero o serviço que o ambiente não tem: ele não gera bloco.
+      </p>
+      <table>
+        <thead>
+          <tr><th>O.C.</th><th>Cliente · ambiente</th><th>Prazo</th><th>Montagem</th><th>Customização</th><th /></tr>
+        </thead>
+        <tbody>
+          {linhas.map((l) => (
+            <LinhaSem
+              key={l.oc}
+              oc={l.oc}
+              semPrazo={l.semPrazo}
+              agenda={agenda}
+              dados={dados}
+              podeEditar={podeEditar}
+              onZerado={setZerado}
+              onSalvo={onSalvo}
+            />
+          ))}
+        </tbody>
+      </table>
+      <p className="muted" style={{ fontSize: 12, margin: "8px 0 0" }}>
+        Se o ambiente não passa por montagem nem por customização, deixe tudo zero ou vazio: ele não ocupa os postos de
+        montagem e customização e aparece no posto <b>Sem Mont./Custom.</b>, no dia do prazo, só para lembrar que existe.
+      </p>
+      {zerado && <CaixaZerado oc={zerado.oc} onConfirmar={() => { const z = zerado; setZerado(null); z.salvar(); }} onVoltar={() => setZerado(null)} />}
+      <div className="btns" style={{ marginTop: 12 }}>
+        <button type="button" onClick={onFechar}>Fechar</button>
+      </div>
+    </JanelaAgenda>
+  );
+}
+
+/** Aviso de estimativas zeradas (texto do protótipo), com "Salvar mesmo assim" e "Voltar e corrigir". */
+export function CaixaZerado({ oc, onConfirmar, onVoltar }: { oc: number; onConfirmar: () => void; onVoltar: () => void }) {
+  return (
+    <div className="pend" role="alert">
+      <b>⚠ Estimativas zeradas · O.C. {oc}</b><br />
+      Montagem, painéis e acabamento estão zerados. Isso indica que o ambiente <b>não passa por montagem nem por
+      customização</b>. Ele não ocupará esses postos e irá para o posto <b>Sem Mont./Custom.</b>, no dia do prazo. Deseja
+      salvar mesmo assim?
+      <div className="btns" style={{ marginTop: 8 }}>
+        <button type="button" className="pri" onClick={onConfirmar} ref={(el) => el?.focus({ preventScroll: true })}>Salvar mesmo assim</button>
+        <button type="button" onClick={onVoltar}>Voltar e corrigir</button>
+      </div>
+    </div>
+  );
+}
+
+function LinhaSem({ oc, semPrazo, agenda, dados, podeEditar, onZerado, onSalvo }: {
+  oc: number;
+  semPrazo: boolean;
+  agenda: Agenda;
+  dados: Pick<DadosAgenda, "estimativas">;
+  podeEditar: boolean;
+  onZerado: (z: Zerado) => void;
+  onSalvo: () => Promise<void>;
+}) {
+  const ped = agenda.pedidos.get(oc);
+  const [campos, setCampos] = useState<Campos>(() => {
+    const e = dados.estimativas.find((x) => x.oc === oc);
+    return { montagem: paraCampo(e?.montagem), paineis: paraCampo(e?.paineis), acabamento: paraCampo(e?.acabamento) };
+  });
+  const { erros, salvando, salvar } = useGravarEstimativa(oc, onSalvo, onZerado);
+  const bloqueado = !podeEditar || semPrazo || salvando;
+
+  const campo = (c: CampoEstimativa, rotulo: string) => (
+    <label>
+      {rotulo}
+      <input
+        type="number"
+        min="0"
+        step="0.25"
+        inputMode="decimal"
+        value={campos[c]}
+        disabled={bloqueado}
+        aria-invalid={erros[c] ? true : undefined}
+        title={erros[c]}
+        onChange={(e) => setCampos((v) => ({ ...v, [c]: e.target.value }))}
+        onKeyDown={(e) => { if (e.key === "Enter") salvar(campos); }}
+      />
+      {erros[c] && <span className="erro">{erros[c]}</span>}
+    </label>
+  );
+
+  return (
+    <tr>
+      <td><b>{oc}</b></td>
+      <td>{ped?.cliente}<br /><span className="muted">{ped?.ambiente}</span></td>
+      <td>{semPrazo || !ped?.prazo ? <span className="muted">{SEM_PRAZO_TXT}</span> : diaMes(ped.prazo)}</td>
+      <td><div className="estc">{campo("montagem", "Montagem")}</div></td>
+      <td><div className="estc">{campo("paineis", "Painéis")}{campo("acabamento", "Acabam.")}</div></td>
+      <td className="acts">
+        {podeEditar && (
+          <button type="button" className="pri" disabled={bloqueado} title={semPrazo ? SEM_PRAZO_TXT : undefined} onClick={() => salvar(campos)}>
+            Salvar
+          </button>
+        )}
+        {(erros.prazo || erros.geral || erros.ordemdecompra) && <span className="erro">{erros.prazo ?? erros.geral ?? erros.ordemdecompra}</span>}
+      </td>
+    </tr>
+  );
+}

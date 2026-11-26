@@ -15,7 +15,9 @@ interface Props {
   onAlternarFixar: () => void;
   onEscolher: (r: ResultadoBusca) => void;
   onCadastroPostos?: () => void;
-  onMargem?: () => void;
+  /** Painel solto: passar o mouse no alfinete mostra o painel (protótipo: peekOn/peekOff). */
+  onPinEntrar?: () => void;
+  onPinSair?: () => void;
 }
 
 // Cabeçalho próprio da Agenda (tela cheia, sem o menu lateral do sistema)
@@ -53,9 +55,6 @@ export function AgendaHeader(p: Props) {
               <button type="button" onClick={() => { setMenuAberto(false); p.onCadastroPostos?.(); }}>
                 Cadastro de postos
               </button>
-              <button type="button" onClick={() => { setMenuAberto(false); p.onMargem?.(); }}>
-                Margem de segurança
-              </button>
             </div>
           )}
         </div>
@@ -82,10 +81,13 @@ export function AgendaHeader(p: Props) {
         type="button"
         className="agenda-header__pin"
         aria-pressed={p.fixado}
-        title={p.fixado ? "Desafixar painel" : "Fixar painel"}
+        aria-label="Fixar painel"
+        title={p.fixado ? "Desafixar o painel para ampliar a agenda" : "Painel solto: passe o mouse para ver · clique para fixar de novo"}
         onClick={p.onAlternarFixar}
+        onMouseEnter={p.onPinEntrar}
+        onMouseLeave={p.onPinSair}
       >
-        📌 {p.fixado ? "Desafixar" : "Fixar"}
+        <span aria-hidden="true">📌</span>
       </button>
     </header>
   );
