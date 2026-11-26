@@ -43,7 +43,7 @@ export function AgendaPage() {
   // O toast muda de identidade a cada render do provedor; guardar numa ref evita
   // que "atualizar" mude e dispare nova busca (laço infinito em caso de erro)
   const toastRef = useRef(toast);
-  toastRef.current = toast;
+  useEffect(() => { toastRef.current = toast; });
 
   const atualizar = useCallback(async () => {
     if (emAndamento.current) return;
