@@ -1,0 +1,78 @@
+// Tipos compartilhados do motor da Agenda de Produção.
+// Espelham exatamente a resposta do backend (montarResposta em agendaService.js).
+
+/** Setor do posto: Montagem, Customização ou Fábrica. */
+export type Setor = 'M' | 'C' | 'F';
+
+/** Tipo do posto de trabalho. */
+export type TipoPosto = 'fixo' | 'bancada' | 'avulsas';
+
+/** Início/fim apontados numa etapa ("AAAA-MM-DD HH:MM:SS") e o id de quem apontou. */
+export interface Apontamento {
+  inicio: string | null;
+  fim: string | null;
+  resp: number | null;
+}
+
+export interface PedidoAgenda {
+  /** O.C. — o banco devolve BIGINT, que pode chegar como texto. */
+  oc: number | string;
+  cliente: string;
+  contrato: number | string | null;
+  numproj: string | null;
+  ambiente: string | null;
+  vendedor: string | null;
+  lote: number | null;
+  /** Prazo de entrega "AAAA-MM-DD". */
+  prazo: string | null;
+  pendencia: boolean | null;
+  previos: {
+    corte: Apontamento;
+    duplagem: Apontamento;
+    coladeira: Apontamento;
+    usinagem: Apontamento;
+  };
+  montagem: Apontamento;
+  paineis: Apontamento;
+  acabamento: Apontamento;
+}
+
+/** Estimativa por ambiente, em quartos de dia. */
+export interface Estimativa {
+  oc: number | string;
+  montagem: number | null;
+  paineis: number | null;
+  acabamento: number | null;
+}
+
+export interface Posto {
+  id: number;
+  nome: string;
+  setor: Setor;
+  tipo: TipoPosto;
+  ordem: number;
+  ativo: boolean;
+}
+
+export interface PostoUsuario {
+  usuario: number;
+  posto: number;
+  desde: string | null;
+  ate: string | null;
+}
+
+export interface UsuarioAgenda {
+  id: number;
+  nome: string;
+}
+
+export interface DadosAgenda {
+  /** Hora atual do servidor "AAAA-MM-DD HH:MM:SS". */
+  agora: string;
+  pedidos: PedidoAgenda[];
+  estimativas: Estimativa[];
+  postos: Posto[];
+  postoUsuario: PostoUsuario[];
+  usuarios: UsuarioAgenda[];
+  config: { margemDias: number };
+}
