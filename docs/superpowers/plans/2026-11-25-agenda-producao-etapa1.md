@@ -85,7 +85,7 @@
 
 ---
 
-### Tarefa 1: Migrations, models e nomes de tabela
+### Task 1 (Tarefa 1): Migrations, models e nomes de tabela
 
 **Arquivos:**
 - Criar: as 2 migrations e os 4 models listados acima
@@ -128,7 +128,7 @@ git commit -m "Criou tabelas da Agenda de Produção e permissões agenda_ver/ag
 
 ---
 
-### Tarefa 2: Permissões ligadas no sistema + página vazia no menu
+### Task 2 (Tarefa 2): Permissões ligadas no sistema + página vazia no menu
 
 **Arquivos:**
 - Alterar: `backend/src/models/tblUsuario.js`, `backend/src/repositories/usuariosRepository.js`, `frontend/src/services/usuarios.ts`, `frontend/src/config/appRoutes.ts`, `frontend/src/main.tsx`
@@ -145,7 +145,7 @@ git commit -m "Criou tabelas da Agenda de Produção e permissões agenda_ver/ag
 
 ---
 
-### Tarefa 3: Backend — validação e montagem da resposta (funções puras, com testes)
+### Task 3 (Tarefa 3): Backend — validação e montagem da resposta (funções puras, com testes)
 
 **Arquivos:**
 - Criar: `backend/src/services/agendaService.js`, `backend/tests/agenda/agendaService.test.js`
@@ -255,7 +255,7 @@ test('montarResposta junta projeto, produção e estimativa por O.C., com client
 
 ---
 
-### Tarefa 4: Backend — repositório, rotas e endpoints
+### Task 4 (Tarefa 4): Backend — repositório, rotas e endpoints
 
 **Arquivos:**
 - Criar: `backend/src/repositories/agendaRepository.js`, `backend/src/controllers/agendaController.js`, `backend/src/routes/agenda.js`
@@ -295,7 +295,7 @@ test('montarResposta junta projeto, produção e estimativa por O.C., com client
 
 ---
 
-### Tarefa 5: Motor — tipos, feriados e calendário
+### Task 5 (Tarefa 5): Motor — tipos, feriados e calendário
 
 **Arquivos:**
 - Criar: `engine/tipos.ts`, `engine/feriados.ts`, `engine/calendario.ts` (em `frontend/src/features/agenda/`), `frontend/tests/agenda/calendario.test.ts`
@@ -321,7 +321,7 @@ Regras de `slotDe` (¼ começa 7h30, 9h45, 13h, 15h15): antes de 9h45 → quarto
 
 ---
 
-### Tarefa 6: Motor — blocos apontados, pausa, A conferir e peças avulsas
+### Task 6 (Tarefa 6): Motor — blocos apontados, pausa, A conferir e peças avulsas
 
 **Arquivos:**
 - Criar: `engine/apontamentos.ts`, `frontend/tests/agenda/apontamentos.test.ts`
@@ -366,7 +366,7 @@ Regras (portar de `base()` do protótipo, linhas 713–755):
 
 ---
 
-### Tarefa 7: Motor — fila "Mais cedo possível", margem, atraso e montagem final
+### Task 7 (Tarefa 7): Motor — fila "Mais cedo possível", margem, atraso e montagem final
 
 **Arquivos:**
 - Criar: `engine/fila.ts`, `engine/montar.ts`, `frontend/tests/agenda/fila.test.ts`
@@ -412,7 +412,7 @@ Regras (portar `genCedo()` + `place()` do protótipo, linhas 757–792):
 
 ---
 
-### Tarefa 8: Busca por O.C. ou cliente (motor)
+### Task 8 (Tarefa 8): Busca por O.C. ou cliente (motor)
 
 **Arquivos:**
 - Criar: `engine/busca.ts`, `frontend/tests/agenda/busca.test.ts`
@@ -429,7 +429,7 @@ Regras (portar `onde()` e o filtro da busca do protótipo, linhas 1616–1650): 
 
 ---
 
-### Tarefa 9: Tela — carregamento, atualização e cabeçalho
+### Task 9 (Tarefa 9): Tela — carregamento, atualização e cabeçalho
 
 **Arquivos:**
 - Criar: `frontend/src/services/agenda.ts`, `features/agenda/components/AgendaHeader.tsx`, `features/agenda/components/BuscaAgenda.tsx`, `pages/Fabrica/Agenda/Agenda.css`
@@ -447,7 +447,7 @@ Regras (portar `onde()` e o filtro da busca do protótipo, linhas 1616–1650): 
 
 ---
 
-### Tarefa 10: Tela — grade, blocos, cores, zoom e divisória
+### Task 10 (Tarefa 10): Tela — grade, blocos, cores, zoom e divisória
 
 **Arquivos:**
 - Criar: `features/agenda/components/AgendaGrade.tsx`, `BlocoAgenda.tsx`
@@ -470,7 +470,7 @@ Seguir o protótipo (`paneHTML`, `segs`, `blockText`, `fitText`, `applySplit`, `
 
 ---
 
-### Tarefa 11: Tela — seleção, par, dica, detalhes e ligação da busca
+### Task 11 (Tarefa 11): Tela — seleção, par, dica, detalhes e ligação da busca
 
 **Arquivos:**
 - Criar: `features/agenda/components/DetalheBloco.tsx`, `DicaBloco.tsx`
@@ -491,7 +491,7 @@ Seguir o protótipo (`openSel`, `revealPar`, `tipHTML`, `dBlock`, `dPiece`, `irP
 
 ---
 
-### Tarefa 12: Tela — painel, Sem estimativa, A conferir, estimativa e cadastro de postos
+### Task 12 (Tarefa 12): Tela — painel, Sem estimativa, A conferir, estimativa e cadastro de postos
 
 **Arquivos:**
 - Criar: `features/agenda/components/PainelAgenda.tsx`, `ModalSemEstimativa.tsx`, `ModalAConferir.tsx`, `ModalEstimativa.tsx`, `ModalPostos.tsx`
@@ -515,7 +515,7 @@ Seguir o protótipo (`renderBar`, `renderTrays`, `openSemModal`, `openCfModal`, 
 
 ---
 
-### Tarefa 13: Fechamento da Etapa 1
+### Task 13 (Tarefa 13): Fechamento da Etapa 1
 
 - [ ] **Passo 1:** `git fetch` e trazer `origin/main` se houver novidade; resolver conflitos com cuidado nos arquivos compartilhados.
 - [ ] **Passo 2:** Run: `npm test -w backend` e `npm run test:agenda -w frontend` → todos PASS; `npm run build` → sem erro.
