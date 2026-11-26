@@ -51,7 +51,20 @@ export function montarAgenda(dados: DadosAgenda): Agenda {
     if (ped.prazo == null) { semEstimativa.push({ oc: ped.oc, semPrazo: true }); continue; }
     if (!e || semValor(e)) { semEstimativa.push({ oc: ped.oc, semPrazo: false }); continue; }
     if ((e.montagem ?? 0) <= 0 && (e.paineis ?? 0) <= 0 && (e.acabamento ?? 0) <= 0) {
-      lembretes.push({ oc: ped.oc, dia: cal.diaDe(ped.prazo), concluido: apont.avulsasConcluidas.has(ped.oc) });
+      // Prazo em dia parado (fim de semana/feriado) → lembrete no dia útil anterior.
+      let dia = cal.diaDe(ped.prazo);
+      while (!cal.util(dia)) dia--;
+      const concluido = apont.avulsasConcluidas.has(ped.oc);
+      if (!concluido && dia < hojeDia) {
+        // Prazo vencido sem a peça avulsa concluída: aparece hoje, marcado como atrasado.
+        lembretes.push({ oc: ped.oc, dia: hojeDia, concluido, atrasado: true });
+      } else if (concluido && dia < 0) {
+        // Concluído com prazo antes da janela do calendário: é só histórico, fica de fora.
+        continue;
+      } else {
+        // Concluído usa o dia do prazo (regra do brief), não o dia do apontamento.
+        lembretes.push({ oc: ped.oc, dia, concluido, atrasado: false });
+      }
     }
   }
 
@@ -75,6 +88,7 @@ export function montarAgenda(dados: DadosAgenda): Agenda {
     aConferir: apont.aConferir,
     semPosto,
     passamDoPrazo: fila.filter((b) => b.passaDoPrazo).length,
-    ultimoDia: maior + 7,
+    // Nunca passa do último dia do calendário
+    ultimoDia: Math.min(maior + 7, cal.nDias - 1),
   };
 }

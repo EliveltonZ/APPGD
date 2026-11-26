@@ -175,7 +175,7 @@ test('7. nenhum posto C com pessoa → customização em semPosto, montagem norm
   assert.equal(m.slots.length, 4);
   assert.equal(r.fila.some((b) => b.setor === 'C'), false);
   assert.deepEqual(r.semPosto, [
-    { id: '1:C', oc: 1, setor: 'C', postoId: null, slots: [], duracao: 4, estado: 'agenda', passaDoPrazo: false },
+    { id: '1:C', oc: 1, setor: 'C', postoId: null, slots: [], duracao: 4, estado: 'agenda', passaDoPrazo: false, motivo: 'sem-pessoa' },
   ]);
   assert.equal(r.faixaMargem[C1], undefined);
 });
@@ -206,8 +206,8 @@ test('9. montarAgenda: sem estimativa fora da fila; 0/0/0 vira lembrete no dia d
   assert.deepEqual(a.semEstimativa, [{ oc: 20, semPrazo: false }, { oc: 21, semPrazo: false }]);
   assert.deepEqual(a.fila, []);
   assert.deepEqual(a.lembretes, [
-    { oc: 22, dia: a.cal.diaDe('2026-12-10'), concluido: false },
-    { oc: 23, dia: a.cal.diaDe('2026-12-11'), concluido: true },
+    { oc: 22, dia: a.cal.diaDe('2026-12-10'), concluido: false, atrasado: false },
+    { oc: 23, dia: a.cal.diaDe('2026-12-11'), concluido: true, atrasado: false },
   ]);
   assert.equal(a.pedidos.get(22)?.oc, 22);
   // Janela começa hoje (nenhuma peça aberta) e "último dia" = maior dia usado + 7
@@ -249,10 +249,15 @@ test('11. estimativa absurda (horizonte excedido / fora da janela) não derruba 
     ],
     estimativas: [est(1, 4), est(2, 5000, 2), est(3, 4)],
   }));
-  // O.C. 1 entra; a 2 estoura o horizonte e fecha o posto M1; a 3 (mesmo setor) também vai para semPosto
-  assert.deepEqual(a.fila.map((b) => b.id), ['1:M', '2:C']);
-  assert.deepEqual(a.semPosto.map((b) => b.id), ['2:M', '3:M']);
+  // O.C. 1 entra; a 2 estoura o horizonte e vai sozinha para semPosto; a 3 continua sendo posicionada
+  assert.deepEqual(a.fila.map((b) => b.id), ['1:M', '2:C', '3:M']);
+  assert.deepEqual(a.semPosto.map((b) => b.id), ['2:M']);
   assert.equal(a.semPosto[0].duracao, 5000);
+  assert.equal(a.semPosto[0].motivo, 'nao-cabe');
+  const b3 = a.fila.find((b) => b.id === '3:M');
+  assert.ok(b3);
+  assert.equal(b3.postoId, M1);
+  assert.equal(b3.slots[0], a.fila[0].slots[3] + 1);
 
   // Não estoura o horizonte, mas passaria do fim da janela de 400 dias → também semPosto
   const b = montarAgenda(dados({
@@ -263,4 +268,47 @@ test('11. estimativa absurda (horizonte excedido / fora da janela) não derruba 
   }));
   assert.deepEqual(b.fila, []);
   assert.deepEqual(b.semPosto.map((x) => x.id), ['1:M']);
+  assert.equal(b.semPosto[0].motivo, 'nao-cabe');
+});
+
+test('12. blocos grandes enchem o posto, mas um bloco pequeno que ainda cabe continua sendo posicionado', () => {
+  // 8 blocos de 150 quartos: os 7 primeiros cabem nos ~1100 quartos úteis da janela, o 8º não
+  const ocs = [1, 2, 3, 4, 5, 6, 7, 8];
+  const a = montarAgenda(dados({
+    config: { margemDias: 0 },
+    postoUsuario: [passagem(1, M1)],
+    pedidos: [...ocs.map((oc) => pedido(oc, { prazo: `2026-12-0${oc}` })), pedido(9, { prazo: '2026-12-20' })],
+    estimativas: [...ocs.map((oc) => est(oc, 150)), est(9, 4)],
+  }));
+  // Cada bloco está na fila ou em semPosto por não caber — nenhum some
+  assert.equal(a.fila.length + a.semPosto.length, 9);
+  assert.deepEqual(a.fila.filter((b) => b.duracao === 150).map((b) => b.oc), [1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(a.semPosto.map((b) => [b.id, b.motivo]), [['8:M', 'nao-cabe']]);
+  const b8 = a.fila.find((b) => b.oc === 9);
+  assert.ok(b8, 'o bloco de 4 quartos deve ser posicionado');
+  assert.equal(b8.postoId, M1);
+  assert.equal(b8.slots.length, 4);
+  // Nenhum slot passa do fim da janela, e o último dia fica dentro do calendário
+  assert.ok(a.fila.every((b) => b.slots.every((s) => s < a.cal.nDias * Q)));
+  assert.ok(a.ultimoDia <= a.cal.nDias - 1);
+});
+
+test('13. lembretes: prazo no sábado → sexta; vencido sem conclusão → hoje e atrasado; concluído vencido → dia do prazo', () => {
+  const avulsa = ap('2026-11-17 10:00:00', '2026-11-17 10:00:00', null);
+  const a = montarAgenda(dados({
+    pedidos: [
+      pedido(1, { montagem: ap('2026-11-16 07:30:00', null, 1) }), // abre a janela em 16/11
+      pedido(30, { prazo: '2026-12-12' }), // sábado
+      pedido(31, { prazo: '2026-11-18' }), // vencido, não concluído
+      pedido(32, { prazo: '2026-11-18', montagem: avulsa }), // vencido, concluído
+      pedido(33, { prazo: '2026-10-01', montagem: avulsa }), // concluído antes da janela: histórico
+    ],
+    estimativas: [est(1, 4), est(30, 0, 0, 0), est(31, 0, 0, 0), est(32, 0, 0, 0), est(33, 0, 0, 0)],
+  }));
+  assert.equal(a.cal.inicio, '2026-11-16');
+  assert.deepEqual(a.lembretes, [
+    { oc: 30, dia: a.cal.diaDe('2026-12-11'), concluido: false, atrasado: false },
+    { oc: 31, dia: a.hojeDia, concluido: false, atrasado: true },
+    { oc: 32, dia: a.cal.diaDe('2026-11-18'), concluido: true, atrasado: false },
+  ]);
 });

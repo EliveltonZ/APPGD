@@ -21,6 +21,8 @@ export interface BlocoFila {
   duracao: number;
   estado: EstadoFila;
   passaDoPrazo: boolean;
+  /** Só nos blocos de semPosto: nenhum posto do setor com pessoa, ou o bloco não cabe em nenhum. */
+  motivo?: 'sem-pessoa' | 'nao-cabe';
 }
 
 /** Lembrete no posto "Sem Mont./Custom." (pedido com estimativa zerada). */
@@ -28,6 +30,8 @@ export interface Lembrete {
   oc: number;
   dia: number;
   concluido: boolean;
+  /** Prazo já passou sem a peça avulsa concluída: o lembrete é mostrado hoje. */
+  atrasado: boolean;
 }
 
 export interface Agenda {
@@ -109,10 +113,10 @@ export function montarFila(entrada: {
     cursor[p.id] = q0;
   }
 
-  // Posto "fechado": um bloco não coube nele (horizonte excedido em avancarUteis ou fim depois
-  // da janela do calendário). Estimativa absurda não pode derrubar a agenda inteira: a partir daí
-  // esse posto não recebe mais blocos, e o que não couber em nenhum posto vai para semPosto.
-  const fechado = new Set<number>();
+  // Bloco que não cabe num posto (horizonte excedido em avancarUteis ou fim depois da janela
+  // do calendário): só aquele posto é pulado para esse bloco. Estimativa absurda não pode
+  // derrubar a agenda: se não couber em nenhum posto, só esse bloco vai para semPosto
+  // ("nao-cabe") e os seguintes continuam sendo posicionados normalmente.
   const fimEm = (posto: number, duracao: number): number | null => {
     try {
       const fim = avancarUteis(cal, cursor[posto], duracao);
@@ -128,15 +132,15 @@ export function montarFila(entrada: {
   for (const b of pendentes) {
     // O bloco vai para o posto onde terminaria mais cedo (empate: o de menor ordem)
     let melhor: { posto: number; fim: number } | null = null;
-    for (const p of candidatos(b.setor)) {
-      if (fechado.has(p.id)) continue;
+    const postos = candidatos(b.setor);
+    for (const p of postos) {
       const fim = fimEm(p.id, b.duracao);
-      if (fim == null) { fechado.add(p.id); continue; }
+      if (fim == null) continue;
       if (!melhor || fim < melhor.fim) melhor = { posto: p.id, fim };
     }
     const base = { id: b.id, oc: b.ped.oc, setor: b.setor, duracao: b.duracao, estado: estadoDoPedido(b.ped) };
     if (!melhor) {
-      semPosto.push({ ...base, postoId: null, slots: [], passaDoPrazo: false });
+      semPosto.push({ ...base, postoId: null, slots: [], passaDoPrazo: false, motivo: postos.length ? 'nao-cabe' : 'sem-pessoa' });
       continue;
     }
     // Ocupa os quartos úteis contíguos na sequência do posto
