@@ -393,8 +393,61 @@ test('customização: acabamento avulso (sem responsável, mesmo dia) não se ju
   assert.equal(r.pecas.length, 1);
   const p = r.pecas[0];
   assert.deepEqual(p.partes, ['paineis']);
+  assert.equal(p.estimativa, 2); // a estimativa do acabamento avulso não entra
   assert.equal(p.estado, 'concluido');
+  assert.equal(p.estourou, false);
   assert.deepEqual(p.slots, faixa(cal.diaDe('2026-11-24') * Q, cal.diaDe('2026-11-24') * Q + 1));
+});
+
+test('customização: painéis abertos + acabamento avulso → estimativa só dos painéis e estoura', () => {
+  const r = lerApontamentos(dados({
+    pedidos: [pedido(47, {
+      paineis: ap('2026-11-24 07:30:00', null, 3),
+      acabamento: ap('2026-11-24 13:00:00', '2026-11-24 15:00:00', null),
+    })],
+    estimativas: [est(47, null, 2, 6)],
+  }), cal);
+  assert.equal(r.avulsasConcluidas.has(47), true);
+  const p = peca(r, 47);
+  assert.deepEqual(p.partes, ['paineis']);
+  assert.equal(p.estimativa, 2);
+  assert.equal(p.estado, 'andamento');
+  assert.equal(p.realizado, 7); // 24/11 inteiro + 3 quartos de hoje
+  assert.equal(p.estourou, true);
+  // fim previsto (2 quartos) já passou: estica só até o fim de hoje
+  assert.deepEqual(p.slots, faixa(cal.diaDe('2026-11-24') * Q, HOJE * Q + 3));
+});
+
+test('customização: painéis avulsos + acabamento aberto → estimativa só do acabamento', () => {
+  const r = lerApontamentos(dados({
+    pedidos: [pedido(48, {
+      paineis: ap('2026-11-24 07:30:00', '2026-11-24 09:00:00', null),
+      acabamento: ap('2026-11-24 13:00:00', null, 3),
+    })],
+    estimativas: [est(48, null, 6, 2)],
+  }), cal);
+  assert.equal(r.avulsasConcluidas.has(48), true);
+  assert.equal(r.aConferir.length, 0);
+  const p = peca(r, 48);
+  assert.deepEqual(p.partes, ['acabamento']);
+  assert.equal(p.estimativa, 2);
+  assert.equal(p.estado, 'andamento');
+  assert.equal(p.realizado, 5); // 2 quartos da tarde de 24/11 + 3 de hoje
+  assert.equal(p.estourou, true);
+});
+
+test('customização: acabamento avulso concluído não segura o fim dos painéis', () => {
+  const r = lerApontamentos(dados({
+    pedidos: [pedido(49, {
+      paineis: ap('2026-11-23 07:30:00', '2026-11-23 16:00:00', 3),
+      acabamento: ap('2026-11-24 10:00:00', '2026-11-24 10:00:00', null),
+    })],
+    estimativas: [est(49, null, 4, 4)],
+  }), cal);
+  const p = peca(r, 49);
+  assert.equal(p.estado, 'concluido');
+  assert.equal(p.estimativa, 4);
+  assert.deepEqual(p.slots, faixa(cal.diaDe('2026-11-23') * Q, cal.diaDe('2026-11-23') * Q + 3));
 });
 
 test('customização: acabamento sem responsável e sem fim não se junta aos painéis → A conferir', () => {

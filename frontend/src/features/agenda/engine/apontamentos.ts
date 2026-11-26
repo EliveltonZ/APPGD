@@ -149,10 +149,12 @@ export function lerApontamentos(dados: DadosAgenda, cal: Calendario): ResultadoA
     const partesC: ('paineis' | 'acabamento')[] = ['paineis', 'acabamento'];
     // "Começadas" = iniciadas e não avulsas (inclui as que foram para A conferir)
     const comecadas: Leitura[] = [];
+    // Partes avulsas ficam fora da peça: nem a estimativa delas nem o fim delas contam
+    const avulsas = new Set<Parte>();
     for (const k of partesC) {
       const l = ler(ped.oc, 'C', k, ped[k]);
       if (!l) continue;
-      if (l.tipo === 'avulsa') { avulsasConcluidas.add(ped.oc); continue; }
+      if (l.tipo === 'avulsa') { avulsasConcluidas.add(ped.oc); avulsas.add(k); continue; }
       if (l.tipo === 'conferir') aConferir.push(l.item);
       comecadas.push(l);
     }
@@ -161,16 +163,17 @@ export function lerApontamentos(dados: DadosAgenda, cal: Calendario): ResultadoA
 
     const umaPeca = comecadas.length === 1 || (comPosto.length === 2 && comPosto[0].posto.id === comPosto[1].posto.id);
     if (umaPeca) {
-      // Uma peça só: estimativa = painéis + acabamento; começa no início mais cedo.
+      // Uma peça só: estimativa = painéis + acabamento (sem as partes avulsas); começa no início mais cedo.
       const primeira = comPosto.reduce((a, b) => (b.ini < a.ini ? b : a));
-      // Só termina quando todas as partes que contam (estimadas > 0 ou iniciadas) têm fim.
-      const contam = partesC.filter((k) => ((est?.[k] ?? 0) > 0) || ped[k].inicio != null);
+      // Só termina quando todas as partes que contam (não avulsas, estimadas > 0 ou iniciadas) têm fim.
+      const contam = partesC.filter((k) => !avulsas.has(k) && (((est?.[k] ?? 0) > 0) || ped[k].inicio != null));
       let fimAte: number | null = null;
       if (contam.every((k) => ped[k].fim != null)) {
         fimAte = primeira.ini + 1;
         for (const l of comPosto) if (l.fimAte != null) fimAte = Math.max(fimAte, l.fimAte);
       }
-      const pa = est?.paineis ?? null, ac = est?.acabamento ?? null;
+      const pa = avulsas.has('paineis') ? null : est?.paineis ?? null;
+      const ac = avulsas.has('acabamento') ? null : est?.acabamento ?? null;
       brutas.push({
         id: `${ped.oc}:C`, oc: ped.oc, setor: 'C', partes: comPosto.map((l) => ({ parte: l.parte, inicio: l.inicio })),
         posto: primeira.posto, usuarioId: primeira.resp, ini: primeira.ini, inicioTxt: primeira.inicio, fimAte,
