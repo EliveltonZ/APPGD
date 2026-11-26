@@ -18,6 +18,7 @@ Nada aqui foi alterado ainda — é uma lista para tratarmos juntos, na ordem de
 | 6 | Outros pontos (estoque aberto, SSL, servidor de testes, model do plano de contas, banco único) | BAIXA | 🔴 Aberto |
 | 7 | Tabela do PIN do terminal (`tblKioskPin`) sem RLS | ALTA (se o item 1 não for resolvido) | ✅ Resolvido em 2026-11-24 |
 | 8 | PIN do terminal sem limite de tentativas | MÉDIA | ✅ Resolvido em 2026-11-24 |
+| 9 | `errorHandler` devolve `err.errors` de qualquer erro (detalhes internos do Sequelize) | MÉDIA | 🔴 Aberto |
 
 Ao resolver um item, troque para `✅ Resolvido em AAAA-MM-DD` e anote o que foi feito na seção dele.
 
@@ -204,3 +205,16 @@ errado contam; uma maquininha com PIN certo, fazendo dezenas de chamadas
 por turno, nunca é limitada. Com 6 dígitos (1M combinações) e 20
 tentativas erradas / 15 min, um ataque de força bruta levaria na faixa de
 anos — não precisou aumentar o tamanho do PIN.
+
+---
+
+## 9. `errorHandler` devolve `err.errors` de qualquer erro — MÉDIA
+
+Encontrado em 2026-11-26, na revisão do módulo Agenda de Produção.
+
+- `backend/src/middlewares/errorHandler.js` copia `err.errors` para a resposta sempre que o erro tem esse campo — inclusive em produção e em erros 500.
+- O campo existe por causa do `ValidationError` do projeto (erros por campo, que o frontend usa). Mas os erros do próprio Sequelize (`UniqueConstraintError`, `ValidationError` do Sequelize, etc.) também têm um `errors`: uma lista com o caminho, o valor enviado, o nome da restrição do banco e partes do registro.
+- Resultado: em qualquer rota que deixe um erro do Sequelize chegar ao `errorHandler`, a tela recebe detalhes internos do banco (nomes de colunas, restrições, valores). Isso ajuda quem quer mapear o banco.
+- Na Agenda já foi contornado: os conflitos viram erro 409 com mensagem amigável e sem `errors`. As outras rotas continuam expostas.
+
+**Correção sugerida:** no `errorHandler`, anexar `body.errors` só quando `err instanceof ValidationError` (o de `backend/src/validation`). Para os demais erros, nunca mandar `errors`.
