@@ -33,7 +33,11 @@
 - Tabelas: `tblAgendaPostos`, `tblAgendaPostoUsuario`, `tblAgendaEstimativa`, `tblAgendaConfig` (chave/valor).
 - Janela da agenda: começa no menor entre hoje e o início do bloco em andamento mais antigo, limitado a 30 dias para trás; o motor calcula até 400 dias à frente e a tela mostra até 7 dias depois do último bloco.
 - Horários do terminal chegam do backend como texto `"AAAA-MM-DD HH:MM:SS"` já em horário de Brasília (`fmtDate` de `utils/dateBR.js`). O motor nunca usa fuso do navegador para eles.
-- O posto de um apontamento é o posto **atual** da pessoa que apontou (`tblAgendaPostoUsuario`).
+- **Histórico de postos (decisão do Matheus):** `tblAgendaPostoUsuario` guarda passagens com `desde`/`ate`. O bloco apontado fica no posto em que a pessoa estava **no horário do início** do apontamento — não vai junto quando ela é transferida. A fila futura usa as ligações abertas (`ate` vazio).
+  - Primeira ligação de uma pessoa: `desde` vazio = "desde sempre" (senão os apontamentos dos últimos 30 dias cairiam todos em A conferir no primeiro dia).
+  - Transferência: fecha a passagem aberta com `ate = agora` e abre outra com `desde = agora`.
+  - Ligação criada hoje e mudada no mesmo dia = correção de engano: a linha é apagada (e a nova herda o `desde` dela), sem gerar histórico.
+- **Pedido sem data de entrega (decisão do Matheus):** nunca entra na fila. Fica em "Sem estimativa" com o aviso "sem data de entrega — cadastre no pedido", e salvar a estimativa é bloqueado na tela e recusado pelo backend (400). Se perder a data depois de ter estimativa, volta para essa lista (a estimativa fica guardada); apontamentos já feitos continuam aparecendo na grade.
 - Bloco iniciado sem estimativa aparece com 1 quarto de duração e o ambiente continua listado em "Sem estimativa".
 - Bancada Livre: a detecção de pausa é **por pessoa**, não por posto; na tela, a Bancada tem uma subcoluna por pessoa ligada a ela.
 - Permissões novas começam `false` para todos; o Matheus marca as dele em Configurações → Acessos (e sai/entra de novo para o token pegar).
@@ -42,7 +46,7 @@
 
 1. **Bancada Livre com várias pessoas ao mesmo tempo** — dois blocos simultâneos de pessoas diferentes na Bancada não podem virar "Em pausa". (Teste na Tarefa 6.)
 2. **Fim apontado antes do início, ou início sem fim há semanas** — não pode quebrar a tela: fim < início é tratado como fim = início; início antigo sem fim estica até hoje e é marcado "passou do tempo estimado". (Teste na Tarefa 6.)
-3. **Pedido com `dataentrega` vazia** — fica no fim da fila (depois de todos com prazo) e nunca é marcado "passa do prazo". (Teste na Tarefa 7.)
+3. **Pessoa transferida de posto, ou ligada a um posto que já foi de outra pessoa** — os blocos antigos dela continuam no posto onde foram feitos e nada se sobrepõe; a correção no mesmo dia não deixa histórico. (Testes nas Tarefas 3 e 6.)
 4. **Nenhum posto de um setor com pessoa** (ex.: todos de férias e desligados) — a fila daquele setor não pode sumir em silêncio: os blocos vão para "Sem posto disponível" dentro de A conferir, com o aviso "Cadastre uma pessoa num posto de Montagem/Customização". (Teste na Tarefa 7.)
 5. **Estimativa com valor absurdo** (negativo, fracionado, texto, > 200 quartos) — o backend recusa com 400 e mensagem por campo. (Teste na Tarefa 3.)
 
@@ -98,7 +102,7 @@
 | Tabela | Colunas |
 |---|---|
 | `tblAgendaPostos` | `id` INTEGER pk autoincrement · `nome` VARCHAR(60) not null · `setor` CHAR(1) not null (`M`, `C`, `F`) · `tipo` VARCHAR(10) not null (`fixo`, `bancada`, `avulsas`) · `ordem` SMALLINT not null default 0 · `ativo` BOOLEAN not null default true |
-| `tblAgendaPostoUsuario` | `usuario_id` INTEGER **pk** (garante 1 posto por pessoa) · `posto_id` INTEGER not null FK → `tblAgendaPostos.id` (ON DELETE CASCADE) · `atualizado_em` TIMESTAMP not null |
+| `tblAgendaPostoUsuario` (histórico de passagens) | `id` INTEGER pk autoincrement · `usuario_id` INTEGER not null · `posto_id` INTEGER not null FK → `tblAgendaPostos.id` (ON DELETE RESTRICT — postos são desativados, não apagados) · `desde` TIMESTAMP null (vazio = desde sempre) · `ate` TIMESTAMP null (vazio = passagem atual) · `criado_em` TIMESTAMP not null · índice único **parcial** em `usuario_id` `WHERE ate IS NULL` (garante 1 posto atual por pessoa) · índice em `posto_id` · CHECK `ate IS NULL OR desde IS NULL OR ate >= desde` |
 | `tblAgendaEstimativa` | `ordemdecompra` BIGINT **pk** · `montagem`, `paineis`, `acabamento` SMALLINT null (quartos de dia) · `informado_por` INTEGER null · `informado_em` TIMESTAMP not null |
 | `tblAgendaConfig` | `chave` VARCHAR(40) pk · `valor` VARCHAR(200) not null |
 
@@ -149,7 +153,8 @@ git commit -m "Criou tabelas da Agenda de Produção e permissões agenda_ver/ag
 
 **Interfaces:**
 - Produz (`agendaService.js`):
-  - `validarEstimativa(body) → { ordemdecompra:number, montagem:number|null, paineis:number|null, acabamento:number|null }` — lança `ValidationError` (`validation/ValidationError.js`) com `errors` por campo.
+  - `validarEstimativa(body, pedido) → { ordemdecompra:number, montagem:number|null, paineis:number|null, acabamento:number|null }` — lança `ValidationError` (`validation/ValidationError.js`) com `errors` por campo. `pedido` = `{ dataentrega }` lido do banco pelo controller, ou `null`: `null` → `errors.ordemdecompra` "Pedido não encontrado"; `dataentrega` vazia → `errors.prazo` "Pedido sem data de entrega — cadastre a data no pedido antes de informar a estimativa".
+  - `planejarPessoasDoPosto({ postoId, usuarioIds, abertas, comHistorico, agora }) → { apagar:number[], fechar:{ id:number, ate:Date }[], criar:{ usuarioId:number, postoId:number, desde:Date|null }[] }` — regra do histórico (ver "Decisões"). `abertas` = ligações com `ate` vazio `{ id, usuarioId, postoId, desde:Date|null, criadoEm:Date }`; `comHistorico:Set<number>` = pessoas que já tiveram alguma ligação. Encerrar uma ligação: se `criadoEm` é do mesmo dia de `agora` (horário de Brasília) → `apagar` e a nova ligação da pessoa (se houver) herda o `desde` dela; senão → `fechar` com `ate = agora`. Nova ligação: `desde = agora`, ou `null` se a pessoa não está em `comHistorico`. Ligação aberta que já está no posto certo → nada muda.
   - `validarPosto(body) → { nome:string, setor:'M'|'C'|'F', tipo:'fixo'|'bancada'|'avulsas', ordem:number, ativo:boolean }`.
   - `validarPessoasDoPosto(posto, usuarioIds:number[]) → number[]` — lança se posto `fixo` recebe mais de 1 pessoa ou se `tipo === 'avulsas'` recebe alguma.
   - `validarConfig(body) → { margemDias:number }`.
@@ -163,17 +168,51 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const s = require('../../src/services/agendaService');
 
+const comPrazo = { dataentrega: '2026-12-10' };
 test('estimativa aceita inteiros 0–200 e vazio vira null', () => {
-  assert.deepEqual(s.validarEstimativa({ ordemdecompra: '123', montagem: 4, paineis: '', acabamento: 0 }),
+  assert.deepEqual(s.validarEstimativa({ ordemdecompra: '123', montagem: 4, paineis: '', acabamento: 0 }, comPrazo),
     { ordemdecompra: 123, montagem: 4, paineis: null, acabamento: 0 });
 });
 test('estimativa recusa negativo, fracionado, texto e acima de 200', () => {
   for (const v of [-1, 1.5, 'abc', 201]) {
-    assert.throws(() => s.validarEstimativa({ ordemdecompra: 1, montagem: v }), (e) => e.code === 'VALIDACAO' && e.errors.montagem);
+    assert.throws(() => s.validarEstimativa({ ordemdecompra: 1, montagem: v }, comPrazo), (e) => e.code === 'VALIDACAO' && e.errors.montagem);
   }
 });
-test('estimativa exige O.C.', () => {
-  assert.throws(() => s.validarEstimativa({ montagem: 2 }), (e) => e.errors.ordemdecompra);
+test('estimativa exige O.C. e pedido existente', () => {
+  assert.throws(() => s.validarEstimativa({ montagem: 2 }, comPrazo), (e) => e.errors.ordemdecompra);
+  assert.throws(() => s.validarEstimativa({ ordemdecompra: 1, montagem: 2 }, null), (e) => e.errors.ordemdecompra);
+});
+test('estimativa recusa pedido sem data de entrega', () => {
+  for (const d of [null, undefined, '']) {
+    assert.throws(() => s.validarEstimativa({ ordemdecompra: 1, montagem: 2 }, { dataentrega: d }), (e) => e.errors.prazo);
+  }
+});
+// histórico de postos: agora = 25/11 14:00 Brasília; "ontem" = 24/11
+const agora = new Date('2026-11-25T17:00:00Z');
+const ontem = new Date('2026-11-24T12:00:00Z');
+test('primeira ligação de uma pessoa vale desde sempre', () => {
+  const r = s.planejarPessoasDoPosto({ postoId: 1, usuarioIds: [7], abertas: [], comHistorico: new Set(), agora });
+  assert.deepEqual(r, { apagar: [], fechar: [], criar: [{ usuarioId: 7, postoId: 1, desde: null }] });
+});
+test('transferência fecha a passagem antiga agora e abre a nova agora', () => {
+  const abertas = [{ id: 50, usuarioId: 7, postoId: 1, desde: null, criadoEm: ontem }];
+  const r = s.planejarPessoasDoPosto({ postoId: 2, usuarioIds: [7], abertas, comHistorico: new Set([7]), agora });
+  assert.deepEqual(r, { apagar: [], fechar: [{ id: 50, ate: agora }], criar: [{ usuarioId: 7, postoId: 2, desde: agora }] });
+});
+test('pessoa ligada a posto que já foi de outra (já encerrada) não mexe no histórico da outra', () => {
+  const r = s.planejarPessoasDoPosto({ postoId: 3, usuarioIds: [7], abertas: [], comHistorico: new Set([7, 8]), agora });
+  assert.deepEqual(r, { apagar: [], fechar: [], criar: [{ usuarioId: 7, postoId: 3, desde: agora }] });
+});
+test('mudança no mesmo dia da ligação é correção: apaga e herda o desde', () => {
+  const abertas = [{ id: 51, usuarioId: 7, postoId: 1, desde: null, criadoEm: new Date('2026-11-25T11:00:00Z') }];
+  const r = s.planejarPessoasDoPosto({ postoId: 2, usuarioIds: [7], abertas, comHistorico: new Set([7]), agora });
+  assert.deepEqual(r, { apagar: [51], fechar: [], criar: [{ usuarioId: 7, postoId: 2, desde: null }] });
+});
+test('tirar a pessoa do posto encerra a passagem; quem já está no posto não muda', () => {
+  const abertas = [{ id: 52, usuarioId: 7, postoId: 4, desde: null, criadoEm: ontem },
+                   { id: 53, usuarioId: 8, postoId: 4, desde: null, criadoEm: ontem }];
+  const r = s.planejarPessoasDoPosto({ postoId: 4, usuarioIds: [8], abertas, comHistorico: new Set([7, 8]), agora });
+  assert.deepEqual(r, { apagar: [], fechar: [{ id: 52, ate: agora }], criar: [] });
 });
 test('posto: nome obrigatório, até 60 caracteres, setor/tipo da lista', () => {
   assert.throws(() => s.validarPosto({ nome: '', setor: 'M', tipo: 'fixo' }), (e) => e.errors.nome);
@@ -242,12 +281,12 @@ test('montarResposta junta projeto, produção e estimativa por O.C., com client
               previos: { corte, duplagem, coladeira, usinagem }, montagem, paineis, acabamento }],   // cada etapa = { inicio, fim, resp }
   estimativas: [{ oc, montagem, paineis, acabamento }],
   postos: [{ id, nome, setor, tipo, ordem, ativo }],
-  postoUsuario: [{ usuario, posto }],
+  postoUsuario: [{ usuario, posto, desde: "AAAA-MM-DD HH:MM:SS"|null, ate: "AAAA-MM-DD HH:MM:SS"|null }],   // passagens abertas + encerradas nos últimos 60 dias
   usuarios: [{ id, nome }],          // só ativos; nome = login
   config: { margemDias } }
 ```
 
-- [ ] **Passo 1: Repositório.** `listarProjetosDaAgenda()`: `tblProjetos` com `tipoProjeto: 'PROJETO'` e (`entrega IS NULL` **ou** algum de `montagemfim`/`paineisfim`/`acabamentofim` nos últimos 30 dias), com `include` de `Clientes` (só `name`) e `Producao` (só as colunas `*inicio/*fim/*resp` das 7 etapas). Demais funções: `listarEstimativas`, `salvarEstimativa(dados, usuarioId)` (upsert com `informado_em = agora`), `listarPostos`, `criarPosto`, `atualizarPosto`, `definirPessoasDoPosto(postoId, usuarioIds)` (numa transação: apaga as ligações daquele posto e as dessas pessoas em outros postos, depois insere), `listarPostoUsuario`, `listarUsuariosAtivos` (`id`, `login`), `lerConfig`, `salvarConfig`. Atributos sempre explícitos (nada de `SELECT *` em `tblProjetos`).
+- [ ] **Passo 1: Repositório.** `listarProjetosDaAgenda()`: `tblProjetos` com `tipoProjeto: 'PROJETO'` e (`entrega IS NULL` **ou** algum de `montagemfim`/`paineisfim`/`acabamentofim` nos últimos 30 dias), com `include` de `Clientes` (só `name`) e `Producao` (só as colunas `*inicio/*fim/*resp` das 7 etapas). Demais funções: `listarEstimativas`, `salvarEstimativa(dados, usuarioId)` (upsert com `informado_em = agora`), `listarPostos`, `criarPosto`, `atualizarPosto`, `definirPessoasDoPosto(postoId, usuarioIds, agora)` (numa transação: lê as ligações abertas daquele posto e dessas pessoas + quem tem histórico, chama `planejarPessoasDoPosto` e aplica `apagar`/`fechar`/`criar`; **nunca** apaga passagem já encerrada), `listarPostoUsuario` (abertas + encerradas há até 60 dias, com `desde`/`ate` via `fmtDate`), `buscarPrazoDoPedido(oc)` (`{ dataentrega }` ou `null`, usado antes de `validarEstimativa`), `listarUsuariosAtivos` (`id`, `login`), `lerConfig`, `salvarConfig`. Atributos sempre explícitos (nada de `SELECT *` em `tblProjetos`).
 - [ ] **Passo 2: Controller e rotas** — no `PUT /estimativas/:oc` o controller passa `{ ...req.body, ordemdecompra: req.params.oc }` para `validarEstimativa`. O controller chama service/repositório e repassa erros com `next(err)` (o `errorHandler` já transforma `ValidationError` em 400). `usuarioId` vem de `req.user.sub`.
 - [ ] **Passo 3: Confirmar a regra das peças avulsas (spec 13.2)** — consulta só de contagem, sem nomes, rodada uma vez e não commitada:
   `SELECT 'montagem' etapa, count(*) FROM "tblProducao" WHERE montageminicio::date = montagemfim::date AND montagemresp IS NULL UNION ALL …paineis… UNION ALL …acabamento…`. Mostrar os 3 números ao Matheus. A regra do motor (Tarefa 6) aceita as três etapas; se alguma der zero, avisar.
@@ -302,7 +341,7 @@ function lerApontamentos(dados:DadosAgenda, cal:Calendario): ResultadoApontament
 
 Regras (portar de `base()` do protótipo, linhas 713–755):
 - Montagem: `montagem.inicio` preenchido → peça. Customização: `paineis` e `acabamento`; vira **uma** peça (estimativa = paineis + acabamento) se só uma parte começou ou se as duas pessoas estão no mesmo posto; senão, uma peça por parte.
-- Posto = posto atual de `resp` (`postoUsuario`). `resp` sem posto → `aConferir`. `resp` vazio **e** data de início = data de fim → não é peça: entra em `avulsasConcluidas` (vale para montagem, painéis ou acabamento).
+- Posto = passagem de `resp` em `postoUsuario` válida no horário do **início** (`desde` vazio ou ≤ início, e `ate` vazio ou > início; comparação de textos "AAAA-MM-DD HH:MM:SS"). `resp` sem passagem válida nesse horário → `aConferir`. `resp` vazio **e** data de início = data de fim → não é peça: entra em `avulsasConcluidas` (vale para montagem, painéis ou acabamento).
 - Por posto fixo, em ordem de início: peça com fim → `concluido` (fim cortado no início da seguinte, se passar); sem fim e com outra começando depois → `pausa` (vai até o início da seguinte); a última sem fim → `andamento`, estica até o fim de hoje ou até o fim previsto (início + estimativa em quartos úteis), o que for maior; `estourou = true` quando hoje já passou do fim previsto.
 - Bancada Livre: as mesmas regras, mas agrupando **por pessoa** dentro do posto.
 - `realizado` (só `andamento`/`pausa`): quartos úteis da peça antes de hoje + `min(quartos de hoje da peça, quartosPassados(agora))`.
@@ -318,6 +357,8 @@ Regras (portar de `base()` do protótipo, linhas 713–755):
   7. Início antigo sem fim (estimativa 2, início 10 dias úteis atrás) → `andamento`, último slot no dia de hoje, `estourou true`, `realizado` = quartos úteis decorridos até 14h de hoje.
   8. Fim antes do início → não lança erro; peça `concluido` com 1 slot.
   9. `fimTravado[M1]` = slot seguinte ao último slot da última peça de M1.
+  10. **Transferência:** pessoa 1 em M1 até ter 24/11 10:00 e em M2 depois. Montagem iniciada seg 23/11 → peça em M1; montagem iniciada qua 25/11 → peça em M2. Uma passagem antiga de pessoa 6 em M2 (encerrada em 20/11) com montagem de 19/11 → peça em M2 nos dias dela, sem se sobrepor às da pessoa 1.
+  11. Pessoa com passagem só a partir de hoje e apontamento de ontem → ontem vai para `aConferir`.
 - [ ] **Passo 2:** Run: `npm run test:agenda -w frontend` · Esperado: FAIL.
 - [ ] **Passo 3:** Implementar `lerApontamentos`.
 - [ ] **Passo 4:** Run: `npm run test:agenda -w frontend` · Esperado: PASS.
@@ -338,7 +379,7 @@ type EstadoFila = 'agenda'|'producao'|'pronto'
 interface BlocoFila { id:string; oc:number; setor:'M'|'C'; postoId:number|null /* null só em semPosto */; slots:number[]; duracao:number; estado:EstadoFila; passaDoPrazo:boolean }
 interface Lembrete { oc:number; dia:number; concluido:boolean }              // posto "Sem Mont./Custom."
 interface Agenda { cal:Calendario; hojeDia:number; pedidos:Map<number,PedidoAgenda>; pecas:Peca[]; fila:BlocoFila[];
-  lembretes:Lembrete[]; faixaMargem:Record<number,number[]>; semEstimativa:number[]; aConferir:ItemConferir[];
+  lembretes:Lembrete[]; faixaMargem:Record<number,number[]>; semEstimativa:{ oc:number; semPrazo:boolean }[]; aConferir:ItemConferir[];
   semPosto:BlocoFila[]; passamDoPrazo:number; ultimoDia:number }
 function estadoDoPedido(p:PedidoAgenda): EstadoFila
 function montarFila(entrada:{ dados:DadosAgenda; cal:Calendario; hojeDia:number; apont:ResultadoApontamentos }): Pick<Agenda,'fila'|'faixaMargem'|'semPosto'>
@@ -347,12 +388,12 @@ function montarAgenda(dados:DadosAgenda): Agenda        // único ponto que a te
 
 Regras (portar `genCedo()` + `place()` do protótipo, linhas 757–792):
 - `estadoDoPedido`: os 4 prévios (corte, duplagem, coladeira, usinagem) com `fim` → `pronto`; algum com `inicio` → `producao`; senão `agenda`.
-- Entra na fila: pedido com estimativa, parte com tempo > 0 e ainda não iniciada (montagem → setor M com `montagem`; customização → setor C com `paineis + acabamento`, só se nenhuma das duas começou).
-- Postos candidatos: fixos ativos do setor **com pessoa**. Nenhum → bloco vai para `semPosto` (não some; a tela mostra em A conferir).
+- Entra na fila: pedido **com prazo** e com estimativa, parte com tempo > 0 e ainda não iniciada (montagem → setor M com `montagem`; customização → setor C com `paineis + acabamento`, só se nenhuma das duas começou).
+- Postos candidatos: fixos ativos do setor **com pessoa na passagem aberta** (`ate` vazio). Nenhum → bloco vai para `semPosto` (não some; a tela mostra em A conferir).
 - Cada posto começa a receber fila em `avancarUteis(max(início de hoje, fimTravado[posto]), margemDias × 4)`; os quartos úteis entre esses dois pontos são a `faixaMargem` do posto.
-- Ordem: prazo (sem prazo vai por último), depois O.C., depois setor. Cada bloco vai para o posto onde **terminaria** mais cedo, ocupando quartos úteis contíguos na sequência do posto.
-- `passaDoPrazo`: dia do último slot > dia do prazo. Pedido sem prazo nunca passa do prazo.
-- `montarAgenda`: janela começa em `min(hoje, data do início mais antigo de peça em andamento/pausa)`, no máximo 30 dias antes de hoje; `nDias = 400`. Sem estimativa = pedidos sem linha em `estimativas` **ou** com as três vazias (`null`). Estimativa com as três = 0 → lembrete no dia do prazo (`concluido` = está em `avulsasConcluidas`). `ultimoDia` = maior dia usado + 7.
+- Ordem: prazo, depois O.C., depois setor. Cada bloco vai para o posto onde **terminaria** mais cedo, ocupando quartos úteis contíguos na sequência do posto.
+- `passaDoPrazo`: dia do último slot > dia do prazo.
+- `montarAgenda`: janela começa em `min(hoje, data do início mais antigo de peça em andamento/pausa)`, no máximo 30 dias antes de hoje; `nDias = 400`. Sem estimativa = pedidos sem prazo (`semPrazo: true`, mesmo que tenham estimativa) **ou** sem linha em `estimativas` **ou** com as três vazias (`null`). Peças já apontadas de um pedido sem prazo continuam em `pecas`. Estimativa com as três = 0 → lembrete no dia do prazo (`concluido` = está em `avulsasConcluidas`). `ultimoDia` = maior dia usado + 7.
 
 - [ ] **Passo 1: Testes que falham** (`fila.test.ts`, mesmo helper de dados da Tarefa 6, copiado):
   1. `estadoDoPedido` com os 4 `fim` → `'pronto'`; só `corte.inicio` → `'producao'`; nada → `'agenda'`.
@@ -360,7 +401,7 @@ Regras (portar `genCedo()` + `place()` do protótipo, linhas 757–792):
   3. Margem 2, hoje = qua 25/11/2026, posto sem nada iniciado → a faixa ocupa 25 e 26/11 (`faixaMargem[posto].length === 8`) e o primeiro bloco começa no primeiro quarto de sex 27/11.
   4. Posto com peça em andamento até amanhã → fila desse posto começa depois dela (+ margem).
   5. Prazo amanhã e duração de 3 dias → `passaDoPrazo true`; `montarAgenda(...).passamDoPrazo === 1`.
-  6. Pedido sem prazo → vai depois de todos os com prazo e `passaDoPrazo false`.
+  6. Pedido sem prazo e com estimativa → não está em `fila` nem em `lembretes`; está em `semEstimativa` com `semPrazo: true`; se tinha montagem iniciada, a peça continua em `pecas`.
   7. Nenhum posto C com pessoa → blocos de customização em `semPosto`, montagem continua normal.
   8. Feriado no meio (20/11/2026) → nenhum slot de bloco cai nesse dia.
   9. `montarAgenda`: pedido sem estimativa aparece em `semEstimativa` e não na fila; estimativa 0/0/0 vira lembrete no dia do prazo.
@@ -461,9 +502,9 @@ Seguir o protótipo (`openSel`, `revealPar`, `tipHTML`, `dBlock`, `dPiece`, `irP
 
 Seguir o protótipo (`renderBar`, `renderTrays`, `openSemModal`, `openCfModal`, `openPostosModal`):
 - **Painel** (fixo ou solto pelo 📌, preferência em `localStorage`): legenda; faixa dividida **Sem estimativa (n)** | **A conferir (n)**; "Reorganizar" mostra só **Mais cedo possível** (ativo, é o único na Etapa 1); Margem de segurança (campo numérico; salvar chama `salvarMargem` e recalcula); Ir para hoje; contador "N blocos passam do prazo".
-- **Sem estimativa:** lista O.C. · cliente · ambiente · prazo; cada linha abre `ModalEstimativa` (3 campos em quartos de dia: Montagem, Painéis, Acabamento, com o texto de ajuda "1 = ¼ de dia; 4 = 1 dia"). Salvar tudo zerado pede confirmação ("vai para Sem Mont./Custom."). Depois de salvar: `atualizar()`.
+- **Sem estimativa:** lista O.C. · cliente · ambiente · prazo; linha com `semPrazo` mostra "sem data de entrega — cadastre no pedido" e, no `ModalEstimativa`, os campos ficam só leitura e o salvar desabilitado com esse mesmo texto. Demais linhas abrem `ModalEstimativa` (3 campos em quartos de dia: Montagem, Painéis, Acabamento, com o texto de ajuda "1 = ¼ de dia; 4 = 1 dia"). Salvar tudo zerado pede confirmação ("vai para Sem Mont./Custom."). Depois de salvar: `atualizar()`.
 - **A conferir:** itens de `aConferir` ("Fulano iniciou a O.C. ### mas não está em nenhum posto" + atalho "Ligar a um posto" que abre o cadastro de postos com a pessoa já escolhida) e de `semPosto` ("Nenhum posto de Montagem/Customização tem pessoa").
-- **Cadastro de postos** (menu ☰): lista por setor; fixo mostra a pessoa e "trocar" (busca por nome ou ID com `SearchSelect`); flexível mostra etiquetas com "+ adicionar pessoa"; "+ Novo posto" (nome, setor, tipo); desativar posto. Pessoa já ligada a outro posto: avisar "sai do Posto X" antes de salvar.
+- **Cadastro de postos** (menu ☰): lista por setor; fixo mostra a pessoa e "trocar" (busca por nome ou ID com `SearchSelect`); flexível mostra etiquetas com "+ adicionar pessoa"; "+ Novo posto" (nome, setor, tipo); desativar posto. Pessoa já ligada a outro posto: avisar "sai do Posto X a partir de agora — os blocos que ela já fez continuam no Posto X" antes de salvar.
 - Sem `agenda_editar`: botões de salvar escondidos e campos só leitura.
 - A estimativa também pode ser editada pelos detalhes do bloco (botão "Editar estimativa" no `DetalheBloco`).
 - **Avisos do dia** (spec 9): na primeira entrada do dia (data guardada em `localStorage`, com `try/catch`), janela com quantos itens há em Sem estimativa e A conferir, com atalhos para as duas listas. É a única janela que abre sozinha.
