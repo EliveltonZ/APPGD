@@ -29,6 +29,7 @@ const ESCONDER_MS = 350;
 // contador de blocos que passam do prazo. Fixo ou solto (aparece ao passar o mouse no 📌).
 export function PainelAgenda({ agenda, margem, podeEditar, fixado, onAbrirLista, onIrHoje, onSalvarMargem, ref }: Props) {
   const [peek, setPeek] = useState(false);
+  const [salvandoMargem, setSalvandoMargem] = useState(false); // campo travado: um PUT por vez
   const meio = useRef<HTMLDivElement>(null);
   const campo = useRef<HTMLInputElement>(null);
   const timer = useRef(0);
@@ -73,8 +74,13 @@ export function PainelAgenda({ agenda, margem, podeEditar, fixado, onAbrirLista,
       const v = lerMargem(el.value);
       el.value = String(v);
       if (v === margemRef.current) return;
-      const ok = await salvarRef.current(v);
-      if (!ok) el.value = String(margemRef.current);
+      setSalvandoMargem(true);
+      try {
+        const ok = await salvarRef.current(v);
+        if (!ok) el.value = String(margemRef.current);
+      } finally {
+        setSalvandoMargem(false);
+      }
     };
     el.addEventListener("change", mudou);
     return () => el.removeEventListener("change", mudou);
@@ -147,7 +153,7 @@ export function PainelAgenda({ agenda, margem, podeEditar, fixado, onAbrirLista,
               step="1"
               style={{ width: 56 }}
               defaultValue={margem}
-              disabled={!podeEditar}
+              disabled={!podeEditar || salvandoMargem}
             />
             <span className="muted">dias</span>
           </div>

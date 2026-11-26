@@ -30,8 +30,14 @@ export function atualizarPosto(id: number, p: PostoEnvio): Promise<Posto> {
   return apiPut<Posto>(`/agenda/postos/${id}`, p)
 }
 
-export function definirPessoasDoPosto(id: number, usuarioIds: number[]): Promise<void> {
-  return apiPut<void>(`/agenda/postos/${id}/pessoas`, { usuarioIds })
+// desdeInicio (só no "Confirmar posto" de A conferir): a nova ligação da pessoa começa no
+// início apontado ("AAAA-MM-DD HH:MM:SS"), para o bloco aparecer no posto
+export function definirPessoasDoPosto(
+  id: number,
+  usuarioIds: number[],
+  desdeInicio?: { usuarioId: number; inicio: string },
+): Promise<void> {
+  return apiPut<void>(`/agenda/postos/${id}/pessoas`, desdeInicio ? { usuarioIds, desdeInicio } : { usuarioIds })
 }
 
 export function salvarMargem(margemDias: number): Promise<void> {

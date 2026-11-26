@@ -6,6 +6,10 @@ const {
 } = require('../client/db');
 const { planejarPessoasDoPosto } = require('../services/agendaService');
 const ValidationError = require('../validation/ValidationError');
+const { parseNaiveBR } = require('../utils/dateBR');
+
+// Valor de data vindo de uma agregação (MAX): Date, ou texto "AAAA-MM-DD HH:MM:SS" de Brasília
+const paraData = (v) => (v instanceof Date ? v : typeof v === 'string' && v ? parseNaiveBR(v) : null);
 
 // Trava única de toda a atribuição de pessoas a postos da Agenda: duas pessoas
 // salvando ao mesmo tempo esperam uma pela outra (evita violar o índice de
@@ -116,7 +120,8 @@ async function atualizarPosto(id, dados) {
 }
 
 // Troca as pessoas de um posto, preservando o histórico (nunca apaga passagem encerrada).
-async function definirPessoasDoPosto(postoId, usuarioIds, agora) {
+// desdeInicio (opcional, de A conferir): a nova ligação da pessoa começa no início apontado.
+async function definirPessoasDoPosto(postoId, usuarioIds, agora, desdeInicio = null) {
   await sequelize.transaction(async (transaction) => {
     await travarPostos(transaction);
 
@@ -146,7 +151,22 @@ async function definirPessoasDoPosto(postoId, usuarioIds, agora) {
       todas.forEach((r) => comHistorico.add(r.usuarioId));
     }
 
-    const { apagar, fechar, criar } = planejarPessoasDoPosto({ postoId, usuarioIds, abertas, comHistorico, agora });
+    // Para o desdeInicio: última saída de posto da pessoa (o novo "desde" não pode ser antes dela) e o nome
+    let ultimoAte = null;
+    let nomeDesde = null;
+    if (desdeInicio) {
+      ultimoAte = await AgendaPostoUsuario.max('ate', {
+        where: { usuarioId: desdeInicio.usuarioId, ate: { [Op.ne]: null } },
+        transaction,
+      });
+      const u = await Usuario.findByPk(desdeInicio.usuarioId, { attributes: ['login'], transaction });
+      nomeDesde = u ? u.login : null;
+    }
+
+    const { apagar, fechar, criar } = planejarPessoasDoPosto({
+      postoId, usuarioIds, abertas, comHistorico, agora,
+      desdeInicio, ultimoAte: paraData(ultimoAte), nomeDesde,
+    });
 
     // Primeiro apaga/fecha, depois cria — senão o índice de "uma ligação aberta por pessoa" reclama
     if (apagar.length) {

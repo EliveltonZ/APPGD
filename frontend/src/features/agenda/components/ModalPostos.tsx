@@ -4,7 +4,7 @@ import { ConfirmModal } from "../../../components/ConfirmModal";
 import { useToast } from "../../../context/ToastContext";
 import { atualizarPosto, criarPosto, definirPessoasDoPosto } from "../../../services/agenda";
 import {
-  NOME_POSTO_MAX, SETOR_TXT, TIPO_TXT, avisosDeTroca, candidatosDoPosto, lerErroApi, listaAoColocar, nomePessoa,
+  NOME_POSTO_MAX, SETOR_TXT, TIPOS_NOVO_POSTO, TIPO_TXT, avisosDeTroca, candidatosDoPosto, lerErroApi, listaAoColocar, nomePessoa,
   pessoasDoPosto, postosOrdenados, validarNovoPosto,
 } from "../acoes";
 import type { FormPosto } from "../acoes";
@@ -215,7 +215,7 @@ export function ModalPostos({ dados, podeEditar, onFechar, onSalvo }: Props) {
             <label>
               Tipo
               <select value={novo.tipo} onChange={(e) => setNovo({ ...novo, tipo: e.target.value })}>
-                {Object.entries(TIPO_TXT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                {TIPOS_NOVO_POSTO.map((k) => <option key={k} value={k}>{TIPO_TXT[k]}</option>)}
               </select>
               {errosNovo.tipo && <span className="erro">{errosNovo.tipo}</span>}
             </label>

@@ -128,3 +128,55 @@ test('endurecimento: margem salva fora de 0–20 volta ao padrão 2', () => {
   assert.equal(s.montarResposta({ ...base, config: [{ chave: 'margem_dias', valor: '99' }] }).config.margemDias, 2);
   assert.equal(s.montarResposta({ ...base, config: [{ chave: 'margem_dias', valor: '5' }] }).config.margemDias, 5);
 });
+
+// "Confirmar posto" de A conferir: nova ligação desde o início apontado (agora = 25/11 14:00 Brasília)
+const inicio = new Date('2026-11-20T12:10:00Z'); // 20/11 09:10 Brasília
+test('desdeInicio: com histórico e início depois da última saída → desde = início', () => {
+  const r = s.planejarPessoasDoPosto({
+    postoId: 2, usuarioIds: [7], abertas: [], comHistorico: new Set([7]), agora,
+    desdeInicio: { usuarioId: 7, inicio }, ultimoAte: new Date('2026-11-10T20:00:00Z'),
+  });
+  assert.deepEqual(r, { apagar: [], fechar: [], criar: [{ usuarioId: 7, postoId: 2, desde: inicio }] });
+});
+test('desdeInicio: início antes da última saída de posto (sobrepõe o histórico) → erro', () => {
+  assert.throws(() => s.planejarPessoasDoPosto({
+    postoId: 2, usuarioIds: [7], abertas: [], comHistorico: new Set([7]), agora,
+    desdeInicio: { usuarioId: 7, inicio }, ultimoAte: new Date('2026-11-21T12:00:00Z'), nomeDesde: 'ana',
+  }), (e) => e.code === 'VALIDACAO' && /^ana esteve em outro posto até 2026-11-21 09:00/.test(e.errors.desdeInicio));
+});
+test('desdeInicio: pessoa com ligação aberta em outro posto → erro (não reescreve o histórico)', () => {
+  const abertas = [{ id: 70, usuarioId: 7, postoId: 1, desde: null, criadoEm: ontem }];
+  assert.throws(() => s.planejarPessoasDoPosto({
+    postoId: 2, usuarioIds: [7], abertas, comHistorico: new Set([7]), agora, desdeInicio: { usuarioId: 7, inicio }, nomeDesde: 'ana',
+  }), (e) => e.errors.desdeInicio === 'ana já está ligado a outro posto desde antes desse início — ajuste pelo cadastro de postos');
+});
+test('desdeInicio: sem histórico continua desde sempre (null)', () => {
+  const r = s.planejarPessoasDoPosto({
+    postoId: 2, usuarioIds: [7], abertas: [], comHistorico: new Set(), agora, desdeInicio: { usuarioId: 7, inicio },
+  });
+  assert.deepEqual(r.criar, [{ usuarioId: 7, postoId: 2, desde: null }]);
+});
+test('desdeInicio: início no futuro → erro; outras pessoas da lista usam agora', () => {
+  assert.throws(() => s.planejarPessoasDoPosto({
+    postoId: 2, usuarioIds: [7], abertas: [], comHistorico: new Set([7]), agora,
+    desdeInicio: { usuarioId: 7, inicio: new Date('2026-11-26T12:00:00Z') },
+  }), (e) => !!e.errors.desdeInicio);
+  const r = s.planejarPessoasDoPosto({
+    postoId: 4, usuarioIds: [7, 8], abertas: [], comHistorico: new Set([7, 8]), agora, desdeInicio: { usuarioId: 7, inicio },
+  });
+  assert.deepEqual(r.criar, [{ usuarioId: 7, postoId: 4, desde: inicio }, { usuarioId: 8, postoId: 4, desde: agora }]);
+});
+test('validarDesdeInicio: formato estrito, pessoa da lista, horário de Brasília', () => {
+  assert.equal(s.validarDesdeInicio(undefined, [7]), null);
+  assert.equal(s.validarDesdeInicio(null, [7]), null);
+  const v = s.validarDesdeInicio({ usuarioId: 7, inicio: '2026-11-20 09:10:00' }, [7]);
+  assert.equal(v.usuarioId, 7);
+  assert.equal(v.inicio.toISOString(), '2026-11-20T12:10:00.000Z');
+  for (const ruim of [
+    'x', [], { usuarioId: 8, inicio: '2026-11-20 09:10:00' }, { usuarioId: '7', inicio: '2026-11-20 09:10:00' },
+    { usuarioId: 7, inicio: '2026-11-20T09:10:00' }, { usuarioId: 7, inicio: '2026-02-31 09:10:00' },
+    { usuarioId: 7, inicio: '2026-11-20 25:10:00' }, { usuarioId: 7, inicio: 20261120 }, { usuarioId: 7 },
+  ]) {
+    assert.throws(() => s.validarDesdeInicio(ruim, [7]), (e) => e.code === 'VALIDACAO' && !!e.errors.desdeInicio, JSON.stringify(ruim));
+  }
+});

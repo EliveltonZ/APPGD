@@ -73,7 +73,8 @@ module.exports = {
       const posto = Number.isSafeInteger(id) ? await repo.buscarPosto(id) : null;
       if (!posto) return naoEncontrado(res, 'Posto não encontrado');
       const ids = service.validarPessoasDoPosto(posto, (req.body || {}).usuarioIds);
-      const linhas = await repo.definirPessoasDoPosto(id, ids, new Date());
+      const desdeInicio = service.validarDesdeInicio((req.body || {}).desdeInicio, ids);
+      const linhas = await repo.definirPessoasDoPosto(id, ids, new Date(), desdeInicio);
       res.json(linhas.map((r) => ({
         usuario: r.usuarioId, posto: r.postoId,
         desde: r.desde ? fmtDate(r.desde) : null,

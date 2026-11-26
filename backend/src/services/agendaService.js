@@ -1,7 +1,7 @@
 // Agenda de Produção — funções puras (sem acesso ao banco): validação das
 // entradas, planejamento do histórico de postos e montagem da resposta.
 const ValidationError = require('../validation/ValidationError');
-const { fmtDate } = require('../utils/dateBR');
+const { fmtDate, parseNaiveBR } = require('../utils/dateBR');
 
 const SETORES = ['M', 'C', 'F'];
 const TIPOS = ['fixo', 'bancada', 'avulsas'];
@@ -69,14 +69,53 @@ function planejarPessoasDoPosto(entrada) {
     }
   }
 
+  // "Confirmar posto" em A conferir: a nova ligação da pessoa começa no início apontado
+  // (para o bloco aparecer no posto), mas só se isso não sobrepuser o histórico dela.
+  const di = entrada.desdeInicio || null;
+  const diUsuario = di ? Number(di.usuarioId) : null;
+  if (di && ids.includes(diUsuario)) {
+    const nome = entrada.nomeDesde || 'Essa pessoa';
+    if (!(di.inicio instanceof Date) || Number.isNaN(di.inicio.getTime()) || di.inicio > agora) {
+      throw new ValidationError({ desdeInicio: 'Início inválido' });
+    }
+    if (abertas.some((l) => l.usuarioId === diUsuario && l.postoId !== postoId)) {
+      throw new ValidationError({ desdeInicio: `${nome} já está ligado a outro posto desde antes desse início — ajuste pelo cadastro de postos` });
+    }
+    const ultimoAte = entrada.ultimoAte instanceof Date ? entrada.ultimoAte : null;
+    if (ultimoAte && ultimoAte > di.inicio) {
+      throw new ValidationError({
+        desdeInicio: `${nome} esteve em outro posto até ${fmtDate(ultimoAte).slice(0, 16)}, depois desse início — ajuste pelo cadastro de postos`,
+      });
+    }
+  }
+
   for (const usuarioId of ids) {
     if (abertas.some((l) => l.postoId === postoId && l.usuarioId === usuarioId)) continue;
     let desde;
     if (herdado.has(usuarioId)) desde = herdado.get(usuarioId);
-    else desde = comHistorico.has(usuarioId) ? agora : null;
+    else if (!comHistorico.has(usuarioId)) desde = null; // primeira ligação: vale desde sempre
+    else desde = di && usuarioId === diUsuario ? di.inicio : agora;
     criar.push({ usuarioId, postoId, desde });
   }
   return { apagar, fechar, criar };
+}
+
+// "desdeInicio" opcional de PUT /postos/:id/pessoas: { usuarioId, inicio: "AAAA-MM-DD HH:MM:SS" }
+// (horário de Brasília). A pessoa tem que estar na lista enviada.
+const RE_DATA_HORA = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/;
+function validarDesdeInicio(v, usuarioIds) {
+  if (v === undefined || v === null) return null;
+  const erro = () => new ValidationError({ desdeInicio: 'Início inválido' });
+  if (typeof v !== 'object' || Array.isArray(v)) throw erro();
+  const usuarioId = v.usuarioId;
+  if (!Number.isInteger(usuarioId) || !(usuarioIds || []).includes(usuarioId)) throw erro();
+  const m = typeof v.inicio === 'string' ? RE_DATA_HORA.exec(v.inicio) : null;
+  if (!m) throw erro();
+  const [, a, me, d, h, mi, se] = m.map(Number);
+  // Confere se a data existe (ex.: 31/02 é recusado)
+  const t = new Date(Date.UTC(a, me - 1, d, h, mi, se));
+  if (t.getUTCFullYear() !== a || t.getUTCMonth() !== me - 1 || t.getUTCDate() !== d || h > 23 || mi > 59 || se > 59) throw erro();
+  return { usuarioId, inicio: parseNaiveBR(v.inicio) };
 }
 
 function validarPosto(body) {
@@ -180,6 +219,6 @@ function montarResposta({ projetos, producao, estimativas, postos, postoUsuario,
 }
 
 module.exports = {
-  validarEstimativa, planejarPessoasDoPosto, validarPosto, validarPessoasDoPosto,
+  validarEstimativa, planejarPessoasDoPosto, validarDesdeInicio, validarPosto, validarPessoasDoPosto,
   validarConfig, montarResposta, apontamento,
 };

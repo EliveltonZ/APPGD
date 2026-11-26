@@ -348,13 +348,14 @@
 }
 .ag-mid.solto.peek .ag-painel { display: flex; }
 
-/* Botões, campos e textos do painel e das janelas (iguais ao protótipo) */
-.ag-mid button, .ag-modal button {
+/* Botões, campos e textos do painel e das janelas (iguais ao protótipo).
+   ".btn" fica de fora: é o botão padrão do sistema (ex.: o ConfirmModal), com estilo próprio */
+.ag-mid button, .ag-modal button:where(:not(.btn)) {
   font: inherit; color: var(--fg); background: var(--surface); border: 1px solid var(--line2);
   border-radius: 7px; padding: 5px 10px; cursor: pointer;
 }
-.ag-mid button:hover, .ag-modal button:hover { background: var(--surface2); }
-.ag-mid button:disabled, .ag-modal button:disabled { cursor: default; opacity: .55; }
+.ag-mid button:hover, .ag-modal button:where(:not(.btn)):hover { background: var(--surface2); }
+.ag-mid button:disabled, .ag-modal button:where(:not(.btn)):disabled { cursor: default; opacity: .55; }
 .ag-mid button.pri, .ag-modal button.pri { background: var(--accent); border-color: var(--accent); color: #fff; }
 .ag-mid button.pri:hover, .ag-modal button.pri:hover { filter: brightness(1.06); }
 .ag-modal button.mini { font-size: 10.5px; padding: 1px 7px; border-radius: 5px; }

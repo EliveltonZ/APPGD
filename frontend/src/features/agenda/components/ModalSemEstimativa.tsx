@@ -1,14 +1,14 @@
 import { useMemo, useState } from "react";
+import type { EstadoEstimativa } from "./useGravarEstimativa";
 import type { Agenda } from "../engine/montar";
 import type { DadosAgenda } from "../engine/tipos";
 import type { CampoEstimativa } from "../acoes";
-import { SEM_PRAZO_TXT, paraCampo } from "../acoes";
+import { SEM_PRAZO_TXT } from "../acoes";
 import type { Zerado } from "./useGravarEstimativa";
 import { useGravarEstimativa } from "./useGravarEstimativa";
 import { diaMes } from "../grade";
 import { JanelaAgenda } from "./JanelaAgenda";
 
-type Campos = Record<CampoEstimativa, string>;
 
 interface Props {
   agenda: Agenda;
@@ -67,6 +67,35 @@ export function ModalSemEstimativa({ agenda, dados, podeEditar, onFechar, onSalv
   );
 }
 
+/** Campo de tempo em dias (de ¼ em ¼), igual nas duas janelas de estimativa. */
+export function CampoDias({ campo, rotulo, est, desativado }: {
+  campo: CampoEstimativa;
+  rotulo: string;
+  est: EstadoEstimativa;
+  desativado: boolean;
+}) {
+  const erro = est.erros[campo];
+  return (
+    <label>
+      {rotulo}
+      <input
+        type="number"
+        min="0"
+        step="0.25"
+        inputMode="decimal"
+        value={est.campos[campo]}
+        disabled={desativado}
+        aria-invalid={erro ? true : undefined}
+        title={erro}
+        onChange={(e) => est.mudar(campo, e.target.value, e.target.validity.badInput)}
+        onBlur={() => est.arredondar(campo)}
+        onKeyDown={(e) => { if (e.key === "Enter") est.salvar(); }}
+      />
+      {erro && <span className="erro">{erro}</span>}
+    </label>
+  );
+}
+
 /** Aviso de estimativas zeradas (texto do protótipo), com "Salvar mesmo assim" e "Voltar e corrigir". */
 export function CaixaZerado({ oc, onConfirmar, onVoltar }: { oc: number; onConfirmar: () => void; onVoltar: () => void }) {
   return (
@@ -93,31 +122,10 @@ function LinhaSem({ oc, semPrazo, agenda, dados, podeEditar, onZerado, onSalvo }
   onSalvo: () => Promise<void>;
 }) {
   const ped = agenda.pedidos.get(oc);
-  const [campos, setCampos] = useState<Campos>(() => {
-    const e = dados.estimativas.find((x) => x.oc === oc);
-    return { montagem: paraCampo(e?.montagem), paineis: paraCampo(e?.paineis), acabamento: paraCampo(e?.acabamento) };
-  });
-  const { erros, salvando, salvar } = useGravarEstimativa(oc, onSalvo, onZerado);
+  const est = useGravarEstimativa(oc, dados.estimativas.find((x) => x.oc === oc), onSalvo, onZerado);
+  const { erros, salvando, temRuim, salvar } = est;
   const bloqueado = !podeEditar || semPrazo || salvando;
-
-  const campo = (c: CampoEstimativa, rotulo: string) => (
-    <label>
-      {rotulo}
-      <input
-        type="number"
-        min="0"
-        step="0.25"
-        inputMode="decimal"
-        value={campos[c]}
-        disabled={bloqueado}
-        aria-invalid={erros[c] ? true : undefined}
-        title={erros[c]}
-        onChange={(e) => setCampos((v) => ({ ...v, [c]: e.target.value }))}
-        onKeyDown={(e) => { if (e.key === "Enter") salvar(campos); }}
-      />
-      {erros[c] && <span className="erro">{erros[c]}</span>}
-    </label>
-  );
+  const campo = (c: CampoEstimativa, rotulo: string) => <CampoDias campo={c} rotulo={rotulo} est={est} desativado={bloqueado} />;
 
   return (
     <tr>
@@ -128,7 +136,7 @@ function LinhaSem({ oc, semPrazo, agenda, dados, podeEditar, onZerado, onSalvo }
       <td><div className="estc">{campo("paineis", "Painéis")}{campo("acabamento", "Acabam.")}</div></td>
       <td className="acts">
         {podeEditar && (
-          <button type="button" className="pri" disabled={bloqueado} title={semPrazo ? SEM_PRAZO_TXT : undefined} onClick={() => salvar(campos)}>
+          <button type="button" className="pri" disabled={bloqueado || temRuim} title={semPrazo ? SEM_PRAZO_TXT : undefined} onClick={salvar}>
             Salvar
           </button>
         )}

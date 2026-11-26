@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Agenda } from "../engine/montar";
 import type { DadosAgenda } from "../engine/tipos";
 import type { ItemConferir } from "../engine/apontamentos";
@@ -7,7 +7,7 @@ import { useToast } from "../../../context/ToastContext";
 import { definirPessoasDoPosto } from "../../../services/agenda";
 import { postoTxt } from "../detalhe";
 import {
-  aceitaPessoas, avisosDeTroca, clienteAmbiente, lerErroApi, listaAoColocar, mensagemConferir, mensagemSemPosto,
+  aceitaPessoas, avisosDeTroca, chaveConferir, clienteAmbiente, lerErroApi, listaAoColocar, mensagemConferir, mensagemSemPosto,
   nomePessoa, postosOrdenados, quandoTxt,
 } from "../acoes";
 import { JanelaAgenda } from "./JanelaAgenda";
@@ -34,13 +34,33 @@ export function ModalAConferir({ agenda, dados, podeEditar, onFechar, onSalvo }:
   const total = agenda.aConferir.length + agenda.semPosto.length;
   const postos = useMemo(() => postosOrdenados(dados.postos).filter(aceitaPessoas), [dados.postos]);
 
-  const ligar = (usuarioId: number, postoId: number) => {
+  // Depois de "Confirmar posto": quando a agenda nova chegar, confere se o item saiu da lista.
+  // Se continua (ex.: a pessoa já estava neste posto, mas só desde depois desse início), explica.
+  const toastRef = useRef(toast);
+  useEffect(() => { toastRef.current = toast; });
+  const conferirDepois = useRef<{ chave: string; agendaAntes: Agenda; texto: string } | null>(null);
+  useEffect(() => {
+    const c = conferirDepois.current;
+    if (!c || agenda === c.agendaAntes) return;
+    conferirDepois.current = null;
+    if (agenda.aConferir.some((i) => chaveConferir(i) === c.chave)) toastRef.current.error(c.texto);
+  }, [agenda]);
+
+  const ligar = (item: ItemConferir, usuarioId: number, postoId: number) => {
     if (salvando) return;
     const lista = listaAoColocar(dados, postoId, usuarioId);
+    const nomePosto = dados.postos.find((p) => p.id === postoId)?.nome ?? `Posto ${postoId}`;
     const executar = async () => {
       setSalvando(true);
       try {
-        await definirPessoasDoPosto(postoId, lista);
+        // A nova ligação começa no início apontado (o backend recusa se sobrepuser o histórico)
+        await definirPessoasDoPosto(postoId, lista, { usuarioId, inicio: item.inicio });
+        conferirDepois.current = {
+          chave: chaveConferir(item),
+          agendaAntes: agenda,
+          texto: `${nomePessoa(dados, usuarioId)} está no ${nomePosto}, mas o início da O.C. ${item.oc} continua em A conferir: `
+            + `a passagem dela por esse posto começa depois desse início. Ajuste pelo cadastro de postos.`,
+        };
         await onSalvo();
       } catch (e) {
         toast.error(lerErroApi(e).mensagem);
@@ -125,7 +145,7 @@ function LinhaSemPosto({ item, agenda, dados, postos, podeEditar, salvando, onLi
   postos: Dados["postos"];
   podeEditar: boolean;
   salvando: boolean;
-  onLigar: (usuarioId: number, postoId: number) => void;
+  onLigar: (item: ItemConferir, usuarioId: number, postoId: number) => void;
 }) {
   const [posto, setPosto] = useState("");
   const [faltou, setFaltou] = useState(false);
@@ -157,7 +177,7 @@ function LinhaSemPosto({ item, agenda, dados, postos, podeEditar, salvando, onLi
             onClick={(e) => {
               // Obriga a escolher um posto
               if (!posto) { setFaltou(true); (e.currentTarget.previousElementSibling as HTMLElement | null)?.focus(); return; }
-              onLigar(usuarioId, Number(posto));
+              onLigar(item, usuarioId, Number(posto));
             }}
           >
             Confirmar posto

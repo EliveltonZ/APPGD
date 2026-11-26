@@ -17,6 +17,9 @@ export type CampoEstimativa = (typeof CAMPOS_ESTIMATIVA)[number];
 /** Máximo aceito pelo backend, em quartos (= 50 dias). */
 export const ESTIMATIVA_MAX = 200;
 
+/** Mensagem de tempo digitado errado (também quando o navegador recusa o que foi digitado no campo). */
+export const DIAS_INVALIDO = 'Informe o tempo em dias (ex.: 1,5)';
+
 /**
  * Texto em dias → quartos de dia (arredonda para o ¼ mais próximo, como o protótipo).
  * Vazio → null. Aceita vírgula ou ponto; recusa sinal, letras e mais de 50 dias.
@@ -24,7 +27,7 @@ export const ESTIMATIVA_MAX = 200;
 export function lerDias(txt: string): { quartos: number | null } | { erro: string } {
   const t = txt.trim().replace(',', '.');
   if (t === '') return { quartos: null };
-  if (!/^\d{1,4}(\.\d{0,4})?$/.test(t)) return { erro: 'Informe o tempo em dias (ex.: 1,5)' };
+  if (!/^\d{1,4}(\.\d{0,4})?$/.test(t)) return { erro: DIAS_INVALIDO };
   const q = Math.round(parseFloat(t) * Q);
   if (q > ESTIMATIVA_MAX) return { erro: `No máximo ${ESTIMATIVA_MAX / Q} dias` };
   return { quartos: q };
@@ -152,8 +155,20 @@ export function avisosDeTroca(dados: Dados, postoId: number, novaLista: number[]
       avisos.push(`${nomePessoa(dados, id)} sai do ${outro.nome} a partir de agora — os blocos que ela já fez continuam no ${outro.nome}.`);
     }
   }
+  // Posto fixo recebendo outra pessoa: quem estava nele é substituído e fica sem posto
+  const posto = dados.postos.find((p) => p.id === postoId);
+  const entrou = novaLista.some((id) => !atuais.includes(id));
+  if (posto?.tipo === 'fixo' && entrou) {
+    for (const id of atuais) {
+      if (novaLista.includes(id)) continue;
+      avisos.push(`${nomePessoa(dados, id)} sai do ${posto.nome} a partir de agora e fica sem posto — os blocos que ela já fez continuam no ${posto.nome}.`);
+    }
+  }
   return avisos;
 }
+
+/** Tipos que o "+ Novo posto" oferece (o Sem Mont./Custom. é automático, não se cria pela tela). */
+export const TIPOS_NOVO_POSTO: TipoPosto[] = ['fixo', 'bancada'];
 
 export interface FormPosto { nome: string; setor: string; tipo: string }
 
@@ -164,7 +179,7 @@ export function validarNovoPosto(f: FormPosto, postos: Posto[]): { envio: Omit<P
   if (!nome) erros.nome = 'Nome obrigatório';
   else if (nome.length > NOME_POSTO_MAX) erros.nome = `Nome com no máximo ${NOME_POSTO_MAX} caracteres`;
   if (!(f.setor in SETOR_TXT)) erros.setor = 'Escolha o setor';
-  if (!(f.tipo in TIPO_TXT)) erros.tipo = 'Escolha o tipo';
+  if (!(TIPOS_NOVO_POSTO as string[]).includes(f.tipo)) erros.tipo = 'Escolha o tipo';
   if (Object.keys(erros).length) return { envio: null, erros };
   const setor = f.setor as Setor;
   const ordens = postos.filter((p) => p.setor === setor).map((p) => p.ordem);
@@ -195,6 +210,9 @@ export function mensagemConferir(dados: Pick<DadosAgenda, 'usuarios'>, item: Ite
       return `${quem} iniciou ${servico} · O.C. ${item.oc} em ${quando}, fora do período que a agenda mostra (pausa aberta há mais de 30 dias ou data muito à frente). Confira o apontamento na Produção.`;
   }
 }
+
+/** Identifica um item de "A conferir" (para saber se ele continua na lista depois de gravar). */
+export const chaveConferir = (i: ItemConferir): string => `${i.oc}|${i.parte}|${i.inicio}|${i.usuarioId ?? ''}`;
 
 /** Texto do bloco que não entrou em nenhum posto. */
 export function mensagemSemPosto(b: Pick<BlocoFila, 'oc' | 'setor' | 'motivo'>): string {

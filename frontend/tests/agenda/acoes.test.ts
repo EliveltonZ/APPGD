@@ -4,7 +4,7 @@ import type { DadosAgenda, Posto } from '../../src/features/agenda/engine/tipos.
 import type { ItemConferir } from '../../src/features/agenda/engine/apontamentos.ts';
 import {
   avisosDeTroca, candidatosDoPosto, deveAvisarHoje, lerDias, lerErroApi, lerMargem, listaAoColocar,
-  mensagemConferir, mensagemSemPosto, paraCampo, passamTxt, pessoasDoPosto, postoAtualDe, postosOrdenados,
+  chaveConferir, mensagemConferir, mensagemSemPosto, paraCampo, passamTxt, pessoasDoPosto, postoAtualDe, postosOrdenados,
   quandoTxt, validarEstimativa, validarNovoPosto,
 } from '../../src/features/agenda/acoes.ts';
 
@@ -158,4 +158,27 @@ test('lerErroApi: 403, 400 com campos, 409 e outros', () => {
   assert.equal(lerErroApi({ status: 409, message: 'Posto já existe' }).mensagem, 'Posto já existe');
   assert.equal(lerErroApi(new Error('falhou')).mensagem, 'falhou');
   assert.equal(lerErroApi(null).mensagem, 'Não foi possível salvar. Tente de novo.');
+});
+
+test('avisosDeTroca: posto fixo com outra pessoa avisa quem é substituído; tirar pelo × não avisa', () => {
+  const d = dados();
+  assert.deepEqual(avisosDeTroca(d, 1, [13]), [
+    'Ana sai do M1 a partir de agora e fica sem posto — os blocos que ela já fez continuam no M1.',
+  ]);
+  // Carla (C1) vai para o M1 no lugar da Ana: dois avisos
+  assert.equal(avisosDeTroca(d, 1, [11]).length, 2);
+  assert.deepEqual(avisosDeTroca(d, 1, []), []); // só tirou
+  assert.deepEqual(avisosDeTroca(d, 4, [12, 13]), []); // bancada soma, ninguém sai
+});
+
+test('validarNovoPosto: o Sem Mont./Custom. (avulsas) não se cria pela tela', () => {
+  assert.ok(validarNovoPosto({ nome: 'X', setor: 'F', tipo: 'avulsas' }, dados().postos).erros.tipo);
+  assert.equal(validarNovoPosto({ nome: 'X', setor: 'F', tipo: 'bancada' }, dados().postos).envio?.tipo, 'bancada');
+});
+
+test('chaveConferir: mesma O.C., parte, início e pessoa', () => {
+  const a: ItemConferir = { oc: 1, setor: 'M', parte: 'montagem', usuarioId: 7, inicio: '2026-11-20 09:10:00', motivo: 'sem-posto' };
+  assert.equal(chaveConferir(a), chaveConferir({ ...a }));
+  assert.notEqual(chaveConferir(a), chaveConferir({ ...a, inicio: '2026-11-20 09:11:00' }));
+  assert.equal(chaveConferir({ ...a, usuarioId: null }), '1|montagem|2026-11-20 09:10:00|');
 });

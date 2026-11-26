@@ -2,10 +2,10 @@ import { useState } from "react";
 import type { Agenda } from "../engine/montar";
 import type { DadosAgenda } from "../engine/tipos";
 import type { CampoEstimativa } from "../acoes";
-import { SEM_PRAZO_TXT, paraCampo } from "../acoes";
+import { SEM_PRAZO_TXT } from "../acoes";
 import type { Zerado } from "./useGravarEstimativa";
 import { useGravarEstimativa } from "./useGravarEstimativa";
-import { CaixaZerado } from "./ModalSemEstimativa";
+import { CaixaZerado, CampoDias } from "./ModalSemEstimativa";
 import { JanelaAgenda } from "./JanelaAgenda";
 
 interface Props {
@@ -22,32 +22,12 @@ interface Props {
 export function ModalEstimativa({ oc, agenda, dados, podeEditar, onFechar, onSalvo }: Props) {
   const ped = agenda.pedidos.get(oc);
   const semPrazo = !ped?.prazo;
-  const [campos, setCampos] = useState<Record<CampoEstimativa, string>>(() => {
-    const e = dados.estimativas.find((x) => x.oc === oc);
-    return { montagem: paraCampo(e?.montagem), paineis: paraCampo(e?.paineis), acabamento: paraCampo(e?.acabamento) };
-  });
   const [zerado, setZerado] = useState<Zerado | null>(null);
   // Gravou: fecha a janela (os detalhes por baixo mostram a agenda nova)
-  const { erros, salvando, salvar } = useGravarEstimativa(oc, async () => { await onSalvo(); onFechar(); }, setZerado);
+  const est = useGravarEstimativa(oc, dados.estimativas.find((x) => x.oc === oc), async () => { await onSalvo(); onFechar(); }, setZerado);
+  const { erros, salvando, temRuim, salvar } = est;
   const bloqueado = !podeEditar || semPrazo || salvando;
-
-  const campo = (c: CampoEstimativa, rotulo: string) => (
-    <label>
-      {rotulo}
-      <input
-        type="number"
-        min="0"
-        step="0.25"
-        inputMode="decimal"
-        value={campos[c]}
-        disabled={bloqueado}
-        aria-invalid={erros[c] ? true : undefined}
-        onChange={(e) => setCampos((v) => ({ ...v, [c]: e.target.value }))}
-        onKeyDown={(e) => { if (e.key === "Enter") salvar(campos); }}
-      />
-      {erros[c] && <span className="erro">{erros[c]}</span>}
-    </label>
-  );
+  const campo = (c: CampoEstimativa, rotulo: string) => <CampoDias campo={c} rotulo={rotulo} est={est} desativado={bloqueado} />;
 
   const erroGeral = erros.prazo ?? erros.geral ?? erros.ordemdecompra;
 
@@ -70,7 +50,7 @@ export function ModalEstimativa({ oc, agenda, dados, podeEditar, onFechar, onSal
         {zerado && <CaixaZerado oc={oc} onConfirmar={() => { const z = zerado; setZerado(null); z.salvar(); }} onVoltar={() => setZerado(null)} />}
         {podeEditar && (
           <div className="btns">
-            <button type="button" disabled={bloqueado} title={semPrazo ? SEM_PRAZO_TXT : undefined} onClick={() => salvar(campos)}>
+            <button type="button" disabled={bloqueado || temRuim} title={semPrazo ? SEM_PRAZO_TXT : undefined} onClick={salvar}>
               Salvar estimativa
             </button>
           </div>
