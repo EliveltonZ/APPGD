@@ -1,0 +1,169 @@
+// Agenda de Produção — funções puras (sem acesso ao banco): validação das
+// entradas, planejamento do histórico de postos e montagem da resposta.
+const ValidationError = require('../validation/ValidationError');
+const { fmtDate } = require('../utils/dateBR');
+
+const SETORES = ['M', 'C', 'F'];
+const TIPOS = ['fixo', 'bancada', 'avulsas'];
+const MARGEM_PADRAO = 2;
+
+const vazio = (v) => v === undefined || v === null || (typeof v === 'string' && v.trim() === '');
+
+// Converte para inteiro; devolve NaN se não for um inteiro válido.
+function paraInteiro(v) {
+  if (typeof v === 'number') return Number.isInteger(v) ? v : NaN;
+  if (typeof v === 'string' && /^-?\d+$/.test(v.trim())) return Number(v.trim());
+  return NaN;
+}
+
+function validarEstimativa(body, pedido) {
+  const b = body || {};
+  const errors = {};
+  const oc = paraInteiro(b.ordemdecompra);
+  if (Number.isNaN(oc) || oc <= 0) errors.ordemdecompra = 'O.C. obrigatória';
+  else if (!pedido) errors.ordemdecompra = 'Pedido não encontrado';
+  else if (vazio(pedido.dataentrega)) {
+    errors.prazo = 'Pedido sem data de entrega — cadastre a data no pedido antes de informar a estimativa';
+  }
+
+  const saida = { ordemdecompra: oc };
+  for (const campo of ['montagem', 'paineis', 'acabamento']) {
+    if (vazio(b[campo])) { saida[campo] = null; continue; }
+    const n = paraInteiro(b[campo]);
+    if (Number.isNaN(n) || n < 0 || n > 200) errors[campo] = 'Informe um número inteiro de 0 a 200';
+    else saida[campo] = n;
+  }
+  if (Object.keys(errors).length) throw new ValidationError(errors);
+  return saida;
+}
+
+// Dia do calendário em Brasília ("AAAA-MM-DD").
+const diaBR = (d) => fmtDate(d).slice(0, 10);
+
+function planejarPessoasDoPosto({ postoId, usuarioIds, abertas, comHistorico, agora }) {
+  const ids = [...new Set(usuarioIds)];
+  const apagar = [];
+  const fechar = [];
+  const criar = [];
+  const herdado = new Map(); // usuarioId -> desde herdado de ligação apagada
+
+  // Encerra ligações abertas de pessoas que saíram deste posto ou estão em outro posto
+  for (const l of abertas) {
+    if (l.postoId === postoId && ids.includes(l.usuarioId)) continue; // já está no posto certo
+    const estaNoPosto = l.postoId === postoId; // saiu deste posto
+    if (!estaNoPosto && !ids.includes(l.usuarioId)) continue; // ligação de outro posto, de outra pessoa
+    if (diaBR(l.criadoEm) === diaBR(agora)) {
+      apagar.push(l.id);
+      herdado.set(l.usuarioId, l.desde);
+    } else {
+      fechar.push({ id: l.id, ate: agora });
+    }
+  }
+
+  for (const usuarioId of ids) {
+    if (abertas.some((l) => l.postoId === postoId && l.usuarioId === usuarioId)) continue;
+    let desde;
+    if (herdado.has(usuarioId)) desde = herdado.get(usuarioId);
+    else desde = comHistorico.has(usuarioId) ? agora : null;
+    criar.push({ usuarioId, postoId, desde });
+  }
+  return { apagar, fechar, criar };
+}
+
+function validarPosto(body) {
+  const b = body || {};
+  const errors = {};
+  const nome = typeof b.nome === 'string' ? b.nome.trim() : '';
+  if (!nome) errors.nome = 'Nome obrigatório';
+  else if (nome.length > 60) errors.nome = 'Nome com no máximo 60 caracteres';
+  if (!SETORES.includes(b.setor)) errors.setor = 'Setor inválido';
+  if (!TIPOS.includes(b.tipo)) errors.tipo = 'Tipo inválido';
+  let ordem = 0;
+  if (!vazio(b.ordem)) {
+    ordem = paraInteiro(b.ordem);
+    if (Number.isNaN(ordem) || ordem < 0) errors.ordem = 'Ordem inválida';
+  }
+  if (Object.keys(errors).length) throw new ValidationError(errors);
+  return { nome, setor: b.setor, tipo: b.tipo, ordem, ativo: b.ativo === undefined ? true : Boolean(b.ativo) };
+}
+
+function validarPessoasDoPosto(posto, usuarioIds) {
+  const ids = [...new Set(usuarioIds || [])];
+  if (ids.some((id) => !Number.isInteger(id))) throw new ValidationError({ usuarioIds: 'Pessoa inválida' });
+  if (posto.tipo === 'fixo' && ids.length > 1) throw new ValidationError({ usuarioIds: 'Posto fixo aceita no máximo 1 pessoa' });
+  if (posto.tipo === 'avulsas' && ids.length > 0) throw new ValidationError({ usuarioIds: 'Posto de avulsas não tem pessoas' });
+  return ids;
+}
+
+function validarConfig(body) {
+  const n = paraInteiro((body || {}).margemDias);
+  if (Number.isNaN(n) || n < 0 || n > 20) throw new ValidationError({ margemDias: 'Informe de 0 a 20 dias úteis' });
+  return { margemDias: n };
+}
+
+function apontamento(prod, etapa) {
+  const p = prod || {};
+  const ini = p[`${etapa}inicio`];
+  const fim = p[`${etapa}fim`];
+  return {
+    inicio: ini ? fmtDate(ini) : null,
+    fim: fim ? fmtDate(fim) : null,
+    resp: p[`${etapa}resp`] ?? null,
+  };
+}
+
+// "AAAA-MM-DD" a partir de DATEONLY (string) ou Date; vazio → null
+function soData(v) {
+  if (vazio(v)) return null;
+  if (v instanceof Date) return v.toISOString().slice(0, 10); // DATEONLY vira Date em UTC
+  return String(v).slice(0, 10);
+}
+
+function montarResposta({ projetos, producao, estimativas, postos, postoUsuario, usuarios, config, agora }) {
+  const prodPorOc = new Map((producao || []).map((p) => [Number(p.ordemdecompra), p]));
+  const pedidos = (projetos || []).map((p) => {
+    const prod = prodPorOc.get(Number(p.ordemdecompra));
+    return {
+      oc: p.ordemdecompra,
+      cliente: p.tblCliente?.name ?? p.cliente ?? '',
+      contrato: p.contrato,
+      numproj: p.numproj,
+      ambiente: p.ambiente,
+      vendedor: p.vendedor,
+      lote: p.lote,
+      prazo: soData(p.dataentrega),
+      pendencia: p.pendencia,
+      previos: {
+        corte: apontamento(prod, 'corte'),
+        duplagem: apontamento(prod, 'customizacao'), // "customização" do sistema = duplagem
+        coladeira: apontamento(prod, 'coladeira'),
+        usinagem: apontamento(prod, 'usinagem'),
+      },
+      montagem: apontamento(prod, 'montagem'),
+      paineis: apontamento(prod, 'paineis'),
+      acabamento: apontamento(prod, 'acabamento'),
+    };
+  });
+  const margem = (config || []).find((c) => c.chave === 'margem_dias');
+  const margemNum = margem ? paraInteiro(String(margem.valor)) : NaN;
+  return {
+    agora: fmtDate(agora),
+    pedidos,
+    estimativas: (estimativas || []).map((e) => ({
+      oc: e.ordemdecompra, montagem: e.montagem ?? null, paineis: e.paineis ?? null, acabamento: e.acabamento ?? null,
+    })),
+    postos: (postos || []).map((p) => ({ id: p.id, nome: p.nome, setor: p.setor, tipo: p.tipo, ordem: p.ordem, ativo: p.ativo })),
+    postoUsuario: (postoUsuario || []).map((r) => ({
+      usuario: r.usuarioId, posto: r.postoId,
+      desde: r.desde ? fmtDate(r.desde) : null,
+      ate: r.ate ? fmtDate(r.ate) : null,
+    })),
+    usuarios: (usuarios || []).map((u) => ({ id: u.id, nome: u.login })),
+    config: { margemDias: Number.isNaN(margemNum) ? MARGEM_PADRAO : margemNum },
+  };
+}
+
+module.exports = {
+  validarEstimativa, planejarPessoasDoPosto, validarPosto, validarPessoasDoPosto,
+  validarConfig, montarResposta, apontamento,
+};
