@@ -11,6 +11,8 @@ interface Props {
   pw: number;
   linhas: Linhas;
   selecionado: boolean;
+  /** Par do bloco selecionado (pula de leve e fica contornado). */
+  par: boolean;
 }
 
 // Ícones da 1ª linha (somem se não couberem ao lado da O.C.)
@@ -84,10 +86,14 @@ const COR_CLASSE: Record<Desenho["cor"], string> = {
 
 // Um bloco da grade: um pedaço por dia (posição absoluta), texto só no pedaço mais comprido.
 // Cada pedaço leva data-id = BlocoFila.id / Peca.id (ou av:/avd: nos lembretes).
-function BlocoAgendaBase({ desenho: b, indice, w, pw, linhas, selecionado }: Props) {
+function BlocoAgendaBase({ desenho: b, indice, w, pw, linhas, selecionado, par }: Props) {
   const t = trechos(b.slots);
   if (!t.length) return null;
   const ti = trechoDoTexto(t);
+  // Nome para leitor de tela e teclado (só no pedaço com o texto, que recebe o foco)
+  const rotulo = b.tipo === "mais"
+    ? `Mais ${b.mais} blocos neste dia, ver lista`
+    : b.texto ? [`O.C. ${b.texto.oc}`, b.texto.cliente, b.texto.ambiente].filter(Boolean).join(" · ") : `Bloco ${b.id}`;
   const base = b.tipo === "mais"
     ? "seg av more"
     : `seg ${b.tipo === "lembrete" ? "av " : ""}${COR_CLASSE[b.cor]}${b.atrasado ? " late" : ""}`;
@@ -99,12 +105,17 @@ function BlocoAgendaBase({ desenho: b, indice, w, pw, linhas, selecionado }: Pro
         const topo = linhas.topo[r.dia];
         const altura = linhas.altura[r.dia];
         if (topo == null || altura == null) return null;
-        const cls = `${base}${primeiro ? " first" : ""}${ultimo ? " last" : ""}${selecionado ? " sel" : ""}`;
+        const cls = `${base}${primeiro ? " first" : ""}${ultimo ? " last" : ""}${selecionado ? " sel" : ""}${par ? " par" : ""}`;
+        const comTexto = i === ti;
         return (
           <div
             key={r.dia}
             className={cls}
             data-id={b.id}
+            role={comTexto ? "button" : undefined}
+            tabIndex={comTexto ? 0 : undefined}
+            aria-label={comTexto ? rotulo : undefined}
+            aria-pressed={comTexto && b.tipo !== "mais" ? selecionado : undefined}
             title={b.tipo === "mais" ? `Mais ${b.mais} blocos neste dia · clique para ver` : undefined}
             style={{
               left: indice * pw + r.q0 * w + 1,
@@ -113,7 +124,7 @@ function BlocoAgendaBase({ desenho: b, indice, w, pw, linhas, selecionado }: Pro
               height: altura - (primeiro ? 3 : 0) - (ultimo ? 3 : -1),
             }}
           >
-            {i === ti && (b.tipo === "mais"
+            {comTexto && (b.tipo === "mais"
               ? <><div className="bt"><b>+{b.mais}</b></div><div>blocos</div><div>ver lista</div></>
               : b.texto && <Texto t={b.texto} />)}
           </div>

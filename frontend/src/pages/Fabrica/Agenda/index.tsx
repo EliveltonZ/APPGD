@@ -6,10 +6,23 @@ import { montarAgenda } from "../../../features/agenda/engine/montar";
 import type { DadosAgenda } from "../../../features/agenda/engine/tipos";
 import { AgendaHeader } from "../../../features/agenda/components/AgendaHeader";
 import { AgendaGrade } from "../../../features/agenda/components/AgendaGrade";
+import type { Foco } from "../../../features/agenda/components/AgendaGrade";
+import { DicaBloco } from "../../../features/agenda/components/DicaBloco";
+import type { DicaHandle } from "../../../features/agenda/components/DicaBloco";
+import { DetalheBloco } from "../../../features/agenda/components/DetalheBloco";
+import { MenuBloco } from "../../../features/agenda/components/MenuBloco";
+import type { OpcaoMenu } from "../../../features/agenda/components/MenuBloco";
+import type { ResultadoBusca } from "../../../features/agenda/engine/busca";
+import { acharItem, paresDe } from "../../../features/agenda/detalhe";
 import "./Agenda.css";
 
 const UMA_HORA_MS = 3_600_000;
 const UM_MINUTO_MS = 60_000;
+
+/** Listas que abrem em janela (a Tarefa 12 implementa). */
+type Lista = "conferir" | "semEstimativa";
+/** Opções do botão direito no bloco. */
+type OpcaoBloco = "detalhes" | "par";
 
 function horaAgora(): string {
   const h = new Date();
@@ -26,6 +39,11 @@ export function AgendaPage() {
   const [atualizadoEm, setAtualizadoEm] = useState("");
   const [atualizando, setAtualizando] = useState(false);
   const [selecionado, setSelecionado] = useState<string | null>(null);
+  const [detalhe, setDetalhe] = useState<string | null>(null); // bloco com o painel de detalhes aberto
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [foco, setFoco] = useState<Foco | null>(null); // pedido para a grade rolar até um bloco
+  // A caixa do mouse guarda a própria posição: a página não redesenha a cada movimento
+  const dicaRef = useRef<DicaHandle>(null);
   const [fixado, setFixado] = useState(() => {
     try { return localStorage.getItem("agenda.painelFixado") === "1"; } catch { return false; }
   });
@@ -82,6 +100,91 @@ export function AgendaPage() {
     return () => document.removeEventListener("visibilitychange", aoVoltar);
   }, [atualizar]);
 
+  // ── Ganchos da Tarefa 12 (janelas de listas e de estimativa) ──
+  const abrirLista = useCallback((lista: Lista) => {
+    void lista; // a Tarefa 12 abre a janela "A conferir" ou "Sem estimativa"
+  }, []);
+  const abrirEstimativa = useCallback((oc: number) => {
+    void oc; // a Tarefa 12 abre a edição da estimativa desta O.C.
+  }, []);
+
+  // ── Seleção, detalhes, menu e caixa do mouse ──
+  const esconderDica = useCallback(() => dicaRef.current?.mover(null, 0, 0), []);
+  const passarMouse = useCallback((id: string | null, x: number, y: number) => dicaRef.current?.mover(id, x, y), []);
+  const abrirDetalhe = useCallback((id: string) => { esconderDica(); setDetalhe(id); }, [esconderDica]);
+  const abrirMenu = useCallback((id: string, x: number, y: number) => setMenu({ id, x, y }), []);
+  const fecharMenu = useCallback(() => setMenu(null), []);
+  const fecharDetalhe = useCallback(() => setDetalhe(null), []);
+  // Seleciona o bloco e leva a vista até o par dele no outro setor
+  const irParaPar = useCallback((id: string) => {
+    setDetalhe(null);
+    setSelecionado(id);
+    setFoco({ id, modo: "par" });
+  }, []);
+
+  // Busca: rola até o bloco, seleciona como um clique, destaca o par e pisca 2 vezes
+  const irPara = useCallback((r: ResultadoBusca) => {
+    const { tipo, id, slot } = r.onde;
+    if (tipo === "sem-estimativa") { abrirLista("semEstimativa"); return; }
+    if (tipo === "fora") {
+      toastRef.current.error(`O.C. ${r.oc} não está na grade — veja A conferir.`);
+      abrirLista("conferir");
+      return;
+    }
+    const alvo = tipo === "avulsa" ? `av:${r.oc}` : id;
+    if (!alvo) return;
+    setDetalhe(null);
+    setMenu(null);
+    setSelecionado(alvo);
+    setFoco({ id: alvo, modo: "achado", slot });
+  }, [abrirLista]);
+
+  // Esc: fecha os detalhes; sem detalhes, desfaz a seleção (o menu e a busca tratam o próprio Esc)
+  useEffect(() => {
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (detalhe) { setDetalhe(null); return; }
+      if (selecionado) setSelecionado(null);
+    };
+    document.addEventListener("keydown", tecla);
+    return () => document.removeEventListener("keydown", tecla);
+  }, [detalhe, selecionado]);
+
+  // Clique fora da agenda desfaz a seleção (menos na busca, no menu ☰ e nas janelas da agenda)
+  useEffect(() => {
+    if (!selecionado || detalhe) return;
+    const clique = (e: MouseEvent) => {
+      const alvo = e.target as HTMLElement | null;
+      if (!alvo || !document.contains(alvo)) return; // alvo já substituído por um redesenho
+      if (alvo.closest(".agenda-grade, .agenda-sobre, .agenda-busca, .agenda-header__menu")) return;
+      setSelecionado(null);
+    };
+    document.addEventListener("click", clique);
+    return () => document.removeEventListener("click", clique);
+  }, [selecionado, detalhe]);
+
+  // Opções do botão direito (só dados; a ação fica em escolherMenu)
+  const opcoesMenu = useMemo((): { titulo: string; opcoes: OpcaoMenu<OpcaoBloco>[] } | null => {
+    if (!menu || !agenda) return null;
+    const it = acharItem(agenda, menu.id);
+    if (!it) return null;
+    const oc = it.tipo === "peca" ? it.peca.oc : it.tipo === "fila" ? it.bloco.oc : it.lembrete.oc;
+    const cliente = agenda.pedidos.get(oc)?.cliente;
+    const opcoes: OpcaoMenu<OpcaoBloco>[] = [{ chave: "detalhes", texto: "Abrir detalhes" }];
+    if (it.tipo !== "lembrete" && paresDe(agenda, menu.id).length) {
+      const setor = it.tipo === "peca" ? it.peca.setor : it.bloco.setor;
+      opcoes.push({ chave: "par", texto: `Ir para o bloco correspondente (${setor === "M" ? "customização" : "montagem"})` });
+    }
+    return { titulo: cliente ? `O.C. ${oc} · ${cliente}` : `O.C. ${oc}`, opcoes };
+  }, [menu, agenda]);
+
+  const escolherMenu = useCallback((chave: OpcaoBloco) => {
+    if (!menu) return;
+    if (chave === "par") { irParaPar(menu.id); return; }
+    setSelecionado(menu.id);
+    abrirDetalhe(menu.id);
+  }, [menu, irParaPar, abrirDetalhe]);
+
   function alternarFixar() {
     setFixado((v) => {
       try { localStorage.setItem("agenda.painelFixado", v ? "0" : "1"); } catch { /* sem armazenamento */ }
@@ -99,7 +202,7 @@ export function AgendaPage() {
         podeEditar={podeEditar}
         onAtualizar={() => void atualizar()}
         onAlternarFixar={alternarFixar}
-        onEscolher={() => { /* a Tarefa 11 liga ao rolar/selecionar */ }}
+        onEscolher={irPara}
       />
       <main className="agenda-corpo">
         {erroMontar && <p>Não foi possível montar a agenda com os dados recebidos. Clique em ↻ ou avise o responsável.</p>}
@@ -110,11 +213,36 @@ export function AgendaPage() {
             dados={dados}
             selecionado={selecionado}
             onSelecionar={setSelecionado}
-            onAbrirDetalhe={() => { /* a Tarefa 11 abre os detalhes do bloco */ }}
-            onPassarMouse={() => { /* a Tarefa 11 mostra a caixa de informações */ }}
+            onAbrirDetalhe={abrirDetalhe}
+            onPassarMouse={passarMouse}
+            onMenu={abrirMenu}
+            foco={foco}
           />
         )}
       </main>
+      {agenda && dados && <DicaBloco ref={dicaRef} agenda={agenda} dados={dados} />}
+      {menu && opcoesMenu && (
+        <MenuBloco
+          x={menu.x}
+          y={menu.y}
+          titulo={opcoesMenu.titulo}
+          opcoes={opcoesMenu.opcoes}
+          onEscolher={escolherMenu}
+          onFechar={fecharMenu}
+        />
+      )}
+      {detalhe && agenda && dados && (
+        <DetalheBloco
+          agenda={agenda}
+          dados={dados}
+          id={detalhe}
+          podeEditar={podeEditar}
+          onFechar={fecharDetalhe}
+          onAbrir={abrirDetalhe}
+          onIrParaPar={irParaPar}
+          onEditarEstimativa={abrirEstimativa}
+        />
+      )}
     </div>
   );
 }

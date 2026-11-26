@@ -55,8 +55,9 @@
 .agenda-corpo { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 8px 16px 12px; }
 .agenda-corpo > p { margin: 8px 0; font-size: 14px; }
 
-/* ── Grade (porta o CSS do protótipo aprovado; tudo preso em .agenda-grade) ── */
-.agenda-grade {
+/* ── Grade (porta o CSS do protótipo aprovado; tudo preso em .agenda-grade) ──
+   .agenda-sobre = caixas que ficam por cima da grade (dica, menu, detalhes): usam as mesmas cores */
+.agenda-grade, .agenda-sobre {
   --surface: #fff; --surface2: #f6f7f9; --line: #e4e6eb; --line2: #c9ced6;
   --fg: #1c2230; --muted: #667085; --accent: #2080c5; --accent-bg: rgba(32, 128, 197, .12);
   --s-agenda: #d3d8df; --s-agenda-fg: #232a36;
@@ -70,7 +71,10 @@
   --tint-m: color-mix(in srgb, var(--muted) 10%, transparent);
   --tint-c: color-mix(in srgb, var(--accent) 9%, transparent);
   --tint-f: color-mix(in srgb, var(--warn) 11%, transparent);
+  --warn-bg: rgba(230, 150, 20, .12); --shadow: 0 18px 40px rgba(16, 24, 40, .18);
   color-scheme: light;
+}
+.agenda-grade {
   flex: 1; min-height: 0; display: flex; position: relative; overflow: hidden;
   background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 10px;
   font: 13px/1.4 system-ui, "Segoe UI", Roboto, sans-serif; letter-spacing: normal;
@@ -221,12 +225,12 @@
 .agenda-grade .pend-svg { flex: none; width: 1.4em; height: 1.4em; filter: drop-shadow(0 0 .5px rgba(255, 255, 255, .6)); }
 .agenda-grade .cal { width: 1em; height: 1em; vertical-align: -1px; margin-right: 2px; opacity: .85; }
 .agenda-grade .tag { font-style: normal; font-size: .85em; font-weight: 800; letter-spacing: .03em; padding: 0 3px; border-radius: 3px; background: rgba(0, 0, 0, .16); }
-.agenda-grade .st-agenda { background: var(--s-agenda); color: var(--s-agenda-fg); }
-.agenda-grade .st-prod { background: var(--s-prod); color: var(--s-prod-fg); }
-.agenda-grade .st-pronto { background: var(--s-pronto); color: var(--s-pronto-fg); }
-.agenda-grade .st-and { background: var(--s-and); color: var(--s-and-fg); }
-.agenda-grade .st-int { background: repeating-linear-gradient(135deg, var(--s-and) 0 7px, color-mix(in srgb, var(--s-and) 62%, var(--surface)) 7px 14px); color: var(--s-and-fg); }
-.agenda-grade .st-conc { background: var(--s-conc); color: var(--s-conc-fg); }
+.agenda-grade .st-agenda, .agenda-sobre .st-agenda { background: var(--s-agenda); color: var(--s-agenda-fg); }
+.agenda-grade .st-prod, .agenda-sobre .st-prod { background: var(--s-prod); color: var(--s-prod-fg); }
+.agenda-grade .st-pronto, .agenda-sobre .st-pronto { background: var(--s-pronto); color: var(--s-pronto-fg); }
+.agenda-grade .st-and, .agenda-sobre .st-and { background: var(--s-and); color: var(--s-and-fg); }
+.agenda-grade .st-int, .agenda-sobre .st-int { background: repeating-linear-gradient(135deg, var(--s-and) 0 7px, color-mix(in srgb, var(--s-and) 62%, var(--surface)) 7px 14px); color: var(--s-and-fg); }
+.agenda-grade .st-conc, .agenda-sobre .st-conc { background: var(--s-conc); color: var(--s-conc-fg); }
 .agenda-grade .seg.av.more { background: var(--surface2); color: var(--muted); border: 1px dashed var(--line2); text-align: center; }
 .agenda-grade .seg.av.more .bt { justify-content: center; }
 /* Passa do prazo: brilho vermelho leve por dentro, pulsando (só a transparência é animada: leve para o computador) */
@@ -242,4 +246,95 @@
   color: var(--muted); text-transform: uppercase; letter-spacing: .06em; display: flex; align-items: center;
   justify-content: center; overflow: hidden;
 }
-@media (prefers-reduced-motion: reduce) { .agenda-grade .seg.late::after { animation: none; } }
+/* Par do selecionado: pula 3 vezes e depois fica cintilando enquanto o bloco estiver selecionado */
+.agenda-grade .seg.par {
+  outline: 2px dashed var(--accent); outline-offset: 1px; z-index: 3;
+  animation: agenda-pulo .45s ease-in-out 3, agenda-brilho 1.1s ease-in-out 1.35s infinite;
+}
+@keyframes agenda-pulo { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+@keyframes agenda-brilho { 0%, 100% { outline-color: var(--accent); filter: none; } 50% { outline-color: transparent; filter: brightness(1.18) saturate(1.15); } }
+/* Achado pela busca: pisca 2 vezes com contorno amarelo */
+.agenda-grade .seg.achado { animation: agenda-achado 1.2s ease 2; }
+@keyframes agenda-achado { 0%, 100% { box-shadow: none; } 50% { box-shadow: 0 0 0 4px #f6c453; } }
+@media (prefers-reduced-motion: reduce) {
+  .agenda-grade .seg.late::after, .agenda-grade .seg.par { animation: none; }
+  .agenda-grade .seg.achado { animation: none; box-shadow: 0 0 0 4px #f6c453; }
+}
+
+/* ── Caixa ao passar o mouse ── */
+.agenda-sobre.ag-dica {
+  position: fixed; z-index: 48; pointer-events: none; max-width: min(320px, calc(100vw - 24px));
+  background: var(--surface); color: var(--fg); border: 1px solid var(--line2); border-radius: 9px;
+  box-shadow: var(--shadow); padding: 9px 11px; font: 12px/1.4 system-ui, "Segoe UI", Roboto, sans-serif;
+}
+.ag-dica .tt { font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin-bottom: 3px; }
+.ag-dica .tl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag-dica .tl b { font-variant-numeric: tabular-nums; }
+.ag-dica .tchips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.ag-dica .tchip {
+  display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 1px 7px; border-radius: 99px;
+  background: var(--surface2); border: 1px solid var(--line);
+}
+.ag-dica .tchip.late { color: var(--late); border-color: color-mix(in srgb, var(--late) 40%, var(--line)); }
+.ag-dica .tpend { margin-top: 6px; padding: 5px 7px; border-radius: 6px; background: var(--warn-bg); font-size: 11.5px; white-space: normal; }
+.ag-dica .tpausa { margin-top: 6px; padding: 5px 7px; border-radius: 6px; background: var(--surface2); border: 1px solid var(--line); font-size: 11.5px; white-space: normal; }
+.ag-dica .tset {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 1.3em; height: 1.3em; padding: 0 2px;
+  border-radius: 3px; font-size: .9em; line-height: 1; font-weight: 800; font-style: normal;
+  background: var(--accent); color: #fff; vertical-align: 1px; margin-left: 3px;
+}
+.ag-dica .tfora { font-size: 11px; color: var(--muted); }
+.ag-dica .thint { margin-top: 6px; font-size: 10.5px; color: var(--muted); }
+
+/* ── Menu do botão direito ── */
+.agenda-sobre .ag-ctx {
+  position: fixed; z-index: 46; min-width: 210px; background: var(--surface); color: var(--fg);
+  border: 1px solid var(--line2); border-radius: 10px; box-shadow: var(--shadow); padding: 6px;
+  display: flex; flex-direction: column; gap: 2px; font: 13px/1.4 system-ui, "Segoe UI", Roboto, sans-serif;
+}
+.ag-ctx .ctx-h { font-size: 10.5px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 700; padding: 4px 10px 2px; }
+.ag-ctx button { font: inherit; color: var(--fg); border: 0; text-align: left; padding: 7px 10px; border-radius: 6px; background: transparent; cursor: pointer; }
+.ag-ctx button:hover, .ag-ctx button:focus-visible { background: var(--surface2); }
+
+/* ── Painel de detalhes (janela no meio da tela) ── */
+.agenda-sobre .ag-det__fundo { position: fixed; inset: 0; background: rgba(10, 12, 16, .38); z-index: 30; }
+.agenda-sobre .ag-det {
+  position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 31;
+  width: min(560px, calc(100vw - 32px)); max-height: min(86vh, calc(100vh - 32px)); overflow: auto;
+  background: var(--surface); color: var(--fg); border: 1px solid var(--line2); border-radius: 12px;
+  box-shadow: var(--shadow); padding: 16px 18px 20px; font: 13px/1.4 system-ui, "Segoe UI", Roboto, sans-serif;
+}
+.ag-det button {
+  font: inherit; color: var(--fg); background: var(--surface); border: 1px solid var(--line2);
+  border-radius: 7px; padding: 5px 10px; cursor: pointer;
+}
+.ag-det button:hover { background: var(--surface2); }
+.ag-det :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ag-det h2 { margin: 2px 0; font-size: 18px; font-variant-numeric: tabular-nums; color: var(--fg); }
+.ag-det h3 { margin: 16px 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+.ag-det p { margin: 4px 0; }
+.ag-det .muted { color: var(--muted); }
+.ag-det .pequeno { font-size: 12px; }
+.ag-det .xclose { position: absolute; top: 10px; right: 10px; border: 0; font-size: 18px; line-height: 1; padding: 4px 8px; background: transparent; }
+.ag-det .eyebrow { font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; font-weight: 800; color: var(--accent); }
+.ag-det .h2ct { font-size: .7em; font-weight: 500; color: var(--muted); }
+.ag-det .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.ag-det .chip { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 99px; }
+.ag-det .chip.late-c { background: color-mix(in srgb, var(--late) 14%, transparent); color: var(--late); }
+.ag-det .kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 6px 0; font-size: 12.5px; }
+.ag-det .kv__l { display: contents; }
+.ag-det .kv dt { color: var(--muted); }
+.ag-det .kv dd { margin: 0; min-width: 0; }
+.ag-det .alert { background: color-mix(in srgb, var(--late) 10%, transparent); color: var(--late); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; margin: 6px 0; font-weight: 600; }
+.ag-det .alert.warn { color: var(--warn); background: var(--warn-bg); }
+.ag-det .pausabox { border: 1px solid var(--line2); background: var(--surface2); border-radius: 8px; padding: 8px 10px; margin: 10px 0; font-size: 12.5px; }
+.ag-det .parbox {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px dashed var(--accent);
+  border-radius: 8px; padding: 7px 10px; margin: 8px 0; font-size: 12.5px; background: var(--accent-bg);
+}
+.ag-det .pend { background: var(--warn-bg); border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); border-radius: 8px; padding: 8px 10px; margin: 10px 0; font-size: 12.5px; }
+.ag-det .pend b { color: var(--warn); }
+.ag-det .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.ag-det__tab { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 6px; }
+.ag-det__tab th { text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 4px 6px; border-bottom: 1px solid var(--line2); }
+.ag-det__tab td { padding: 5px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }

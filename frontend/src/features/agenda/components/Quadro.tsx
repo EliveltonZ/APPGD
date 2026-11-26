@@ -37,9 +37,11 @@ interface QuadroProps {
   linhas: Linhas;
   w: number;
   selecionado: string | null;
+  /** Par do selecionado (mesma O.C. no outro setor). */
+  pares: Set<string>;
 }
 
-function QuadroBase({ colunas, desenhos, faixaMargem, cal, hojeDia, linhas, w, selecionado }: QuadroProps) {
+function QuadroBase({ colunas, desenhos, faixaMargem, cal, hojeDia, linhas, w, selecionado, pares }: QuadroProps) {
   const pw = 4 * w + G;
   const total = colunas.length * pw;
 
@@ -105,7 +107,7 @@ function QuadroBase({ colunas, desenhos, faixaMargem, cal, hojeDia, linhas, w, s
           {desenhos.map((b) => {
             const pi = indice.get(b.coluna);
             if (pi == null) return null;
-            return <BlocoAgenda key={b.id} desenho={b} indice={pi} w={w} pw={pw} linhas={linhas} selecionado={b.id === selecionado} />;
+            return <BlocoAgenda key={b.id} desenho={b} indice={pi} w={w} pw={pw} linhas={linhas} selecionado={b.id === selecionado} par={pares.has(b.id)} />;
           })}
         </div>
       </div>

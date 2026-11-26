@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent, UIEvent } from "react";
 import type { Agenda } from "../engine/montar";
 import type { DadosAgenda } from "../engine/tipos";
@@ -8,6 +8,8 @@ import {
   ALTURA_UTIL, G, LARGURA_DIAS, diaNoTopo, larguraBase, limitarZoom, montarColunas,
   montarDesenhos, montarLinhas,
 } from "../grade";
+import { Q } from "../engine/calendario";
+import { paresDe } from "../detalhe";
 import { ajustarTexto } from "./ajustarTexto";
 import { ColunaDias } from "./ColunaDias";
 import { Quadro } from "./Quadro";
@@ -20,6 +22,20 @@ interface Props {
   onSelecionar: (id: string | null) => void;
   onAbrirDetalhe: (id: string) => void;
   onPassarMouse: (id: string | null, x: number, y: number) => void;
+  /** Botão direito num bloco (posição do mouse na tela). */
+  onMenu: (id: string, x: number, y: number) => void;
+  /** Pedido para levar a vista até um bloco (busca) ou até o par do selecionado. Um objeto novo a cada pedido. */
+  foco: Foco | null;
+}
+
+/**
+ * achado: rola até o bloco `id` (ou até o dia de `slot`, se ele não estiver desenhado) e faz piscar 2 vezes;
+ * par: rola até o par do bloco selecionado e faz ele pular de novo.
+ */
+export interface Foco {
+  id: string;
+  modo: "achado" | "par";
+  slot?: number;
 }
 
 const CHAVE_ZOOM = "agenda.zoom";
@@ -28,6 +44,8 @@ const CHAVE_DIVISORIA = "agenda.divisoria";
 const PASSO_ZOOM = 0.05;
 /** Tempo máximo entre dois cliques para contar como duplo clique (ms). */
 const DUPLO_CLIQUE_MS = 450;
+/** Duração das 2 piscadas do bloco achado (2 × 1,2 s). */
+const PISCAR_MS = 2400;
 
 function lerNumero(chave: string): number | null {
   try {
@@ -41,9 +59,17 @@ function gravar(chave: string, valor: number) {
   try { localStorage.setItem(chave, String(valor)); } catch { /* sem armazenamento */ }
 }
 
+// Rola o quadro na horizontal se o bloco estiver fora da vista (porta revealPar)
+function mostrarNaHorizontal(el: HTMLElement) {
+  const pn = el.closest<HTMLElement>(".pane");
+  if (!pn || pn.clientWidth < 40) return;
+  const l = el.offsetLeft;
+  if (l < pn.scrollLeft || l + el.offsetWidth > pn.scrollLeft + pn.clientWidth) pn.scrollLeft = Math.max(0, l - 24);
+}
+
 // Grade da Agenda: dois quadros (Montagem | Customização + Flexíveis) com coluna de dias fixa,
 // rolagem vertical junta, divisória arrastável e zoom 70–200%. Porta paneHTML/render do protótipo.
-export function AgendaGrade({ agenda, dados, selecionado, onSelecionar, onAbrirDetalhe, onPassarMouse }: Props) {
+function AgendaGradeBase({ agenda, dados, selecionado, onSelecionar, onAbrirDetalhe, onPassarMouse, onMenu, foco }: Props) {
   const raizRef = useRef<HTMLDivElement>(null);
   const diasRef = useRef<HTMLDivElement>(null);
   const paneMRef = useRef<HTMLDivElement>(null);
@@ -74,6 +100,9 @@ export function AgendaGrade({ agenda, dados, selecionado, onSelecionar, onAbrirD
     const todos = montarDesenhos(agenda, [...colunas.montagem, ...colunas.customizacao]);
     return { desenhosM: todos.filter((d) => chM.has(d.coluna)), desenhosC: todos.filter((d) => !chM.has(d.coluna)) };
   }, [agenda, colunas]);
+
+  // Par do selecionado (mesma O.C. no outro setor): pula de leve e fica contornado
+  const pares = useMemo(() => new Set(paresDe(agenda, selecionado)), [agenda, selecionado]);
 
   // ── Medidas ──
   // Largura base: a 100%, com a divisória toda à direita, cabem 6 postos de montagem
@@ -135,6 +164,51 @@ export function AgendaGrade({ agenda, dados, selecionado, onSelecionar, onAbrirD
   useLayoutEffect(() => {
     if (raizRef.current) ajustarTexto(raizRef.current, zoom);
   }, [desenhosM, desenhosC, w, alturaUtil, zoom, largura]);
+
+  // ── Levar a vista até um bloco ──
+  const rolarVertical = useCallback((y: number) => {
+    for (const p of [diasRef.current, paneMRef.current, paneCRef.current]) if (p) p.scrollTop = Math.max(0, y);
+  }, []);
+
+  const focoFeito = useRef<Foco | null>(null);
+  const timerPiscar = useRef(0);
+  useEffect(() => () => clearTimeout(timerPiscar.current), []);
+  useLayoutEffect(() => {
+    const raiz = raizRef.current;
+    if (!foco || focoFeito.current === foco || !raiz) return;
+    focoFeito.current = foco;
+    const pedacos = (id: string) => [...raiz.querySelectorAll<HTMLElement>(`.ag-quadro .seg[data-id="${CSS.escape(id)}"]`)];
+    let els = foco.modo === "par" ? [...raiz.querySelectorAll<HTMLElement>(".ag-quadro .seg.par")] : pedacos(foco.id);
+    let dia: number | null = null;
+    if (!els.length && foco.modo === "achado" && foco.slot != null) {
+      // Lembrete escondido no "+N ver lista": destaca o "+N" do dia (dia parado vai para o próximo útil)
+      dia = Math.floor(foco.slot / Q);
+      let d = dia;
+      while (d < agenda.ultimoDia && !agenda.cal.util(d)) d++;
+      els = pedacos(`avd:${d}`);
+    }
+    if (els.length) dia = diaNoTopo(linhas, Math.min(...els.map((el) => parseFloat(el.style.top) || 0)));
+    if (dia == null) return;
+    // Um dia acima do bloco, para o cabeçalho dos postos não cobrir
+    rolarVertical((linhas.topo[dia] ?? 0) - alturaUtil);
+    if (els[0]) mostrarNaHorizontal(els[0]);
+    if (foco.modo === "par") {
+      // Faz o par pular de novo
+      for (const el of els) { el.style.animation = "none"; void el.offsetWidth; el.style.animation = ""; }
+      return;
+    }
+    clearTimeout(timerPiscar.current);
+    raiz.querySelectorAll(".seg.achado").forEach((el) => el.classList.remove("achado"));
+    for (const el of els) { void el.offsetWidth; el.classList.add("achado"); }
+    timerPiscar.current = window.setTimeout(() => els.forEach((el) => el.classList.remove("achado")), PISCAR_MS);
+  }, [foco, agenda, linhas, alturaUtil, rolarVertical]);
+
+  // Ao selecionar, traz o par para a vista na horizontal
+  useLayoutEffect(() => {
+    if (!pares.size) return;
+    const el = raizRef.current?.querySelector<HTMLElement>(".ag-quadro .seg.par");
+    if (el) mostrarNaHorizontal(el);
+  }, [pares]);
 
   // ── Zoom ──
   const mudarZoom = useCallback((valor: number) => {
@@ -279,6 +353,34 @@ export function AgendaGrade({ agenda, dados, selecionado, onSelecionar, onAbrirD
     onSelecionar(selecionado === id ? null : id);
   };
 
+  // Teclado: Enter seleciona; Enter de novo (ou Shift+Enter) abre os detalhes. Esc é tratado na página.
+  const aoTeclar = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.defaultPrevented || (e.key !== "Enter" && e.key !== " ")) return;
+    const el = (e.target as HTMLElement).closest<HTMLElement>(".seg[data-id]");
+    if (!el) return;
+    e.preventDefault();
+    const id = el.dataset.id ?? "";
+    if (id.startsWith("avd:")) { onAbrirDetalhe(id); return; }
+    onSelecionar(id);
+    if (e.shiftKey || selecionado === id) onAbrirDetalhe(id);
+  };
+
+  // Botão direito: menu com "Abrir detalhes" / "Ir para o correspondente"
+  const aoMenu = (e: MouseEvent<HTMLDivElement>) => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>(".seg[data-id]");
+    const id = el?.dataset.id ?? "";
+    if (!el || !id || id.startsWith("avd:")) return;
+    e.preventDefault();
+    sairDoBloco(e.clientX, e.clientY);
+    // Tecla de menu do teclado: sem posição do mouse, abre junto do bloco
+    if (!e.clientX && !e.clientY) {
+      const r = el.getBoundingClientRect();
+      onMenu(id, r.left + 8, r.top + 8);
+      return;
+    }
+    onMenu(id, e.clientX, e.clientY);
+  };
+
   const sobre = useRef<string | null>(null);
   const sairDoBloco = (x: number, y: number) => {
     if (sobre.current == null) return;
@@ -298,6 +400,8 @@ export function AgendaGrade({ agenda, dados, selecionado, onSelecionar, onAbrirD
       className="agenda-grade"
       ref={raizRef}
       onClick={aoClicar}
+      onKeyDown={aoTeclar}
+      onContextMenu={aoMenu}
       onMouseMove={aoMoverMouse}
       onMouseLeave={(e) => sairDoBloco(e.clientX, e.clientY)}
       onPointerDown={(e) => sairDoBloco(e.clientX, e.clientY)}
@@ -342,6 +446,7 @@ export function AgendaGrade({ agenda, dados, selecionado, onSelecionar, onAbrirD
           linhas={linhas}
           w={w}
           selecionado={selecionado}
+          pares={pares}
         />
       </div>
       <div
@@ -368,8 +473,11 @@ export function AgendaGrade({ agenda, dados, selecionado, onSelecionar, onAbrirD
           linhas={linhas}
           w={w}
           selecionado={selecionado}
+          pares={pares}
         />
       </div>
     </div>
   );
 }
+
+export const AgendaGrade = memo(AgendaGradeBase);
