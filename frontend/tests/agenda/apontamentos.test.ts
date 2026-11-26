@@ -87,7 +87,9 @@ test('2. bloco sem fim e outro começando depois no posto fixo → pausa', () =>
   assert.equal(p1.estado, 'pausa');
   assert.equal(p1.slots[p1.slots.length - 1], p2.inicio - 1);
   assert.deepEqual(p1.slots, faixa(cal.diaDe('2026-11-23') * Q, cal.diaDe('2026-11-24') * Q - 1));
-  assert.equal(p1.realizado, 4);
+  // o realizado não desconta a pausa: 23/11 + 24/11 inteiros + 3 quartos de hoje
+  assert.equal(p1.realizado, 11);
+  assert.equal(p1.estourou, true); // 11 > estimativa 8
   assert.equal(p2.estado, 'andamento');
   assert.equal(p2.inicio, cal.diaDe('2026-11-24') * Q);
   // estimativa 8 = 2 dias (ter e qua) → termina no fim de hoje
@@ -170,15 +172,16 @@ test('5. início por pessoa sem posto → A conferir, nenhuma peça', () => {
     estimativas: [est(6, 4)],
   }), cal);
   assert.equal(r.pecas.length, 0);
-  assert.deepEqual(r.aConferir, [{ oc: 6, setor: 'M', parte: 'montagem', usuarioId: 6, inicio: '2026-11-24 09:00:00' }]);
+  assert.deepEqual(r.aConferir, [{ oc: 6, setor: 'M', parte: 'montagem', usuarioId: 6, inicio: '2026-11-24 09:00:00', motivo: 'sem-posto' }]);
 });
 
-test('6. sem responsável e início = fim no mesmo dia → peça avulsa concluída', () => {
+test('6. sem responsável e início = fim no mesmo dia (ambiente todo zerado) → peça avulsa concluída', () => {
   const r = lerApontamentos(dados({
     pedidos: [
       pedido(7, { montagem: ap('2026-11-24 10:00:00', '2026-11-24 10:00:00', null) }),
       pedido(8, { acabamento: ap('2026-11-23 08:00:00', '2026-11-23 15:00:00', null) }),
     ],
+    estimativas: [est(7, 0, 0, 0), est(8, 0, 0, 0)],
   }), cal);
   assert.equal(r.pecas.length, 0);
   assert.equal(r.aConferir.length, 0);
@@ -292,16 +295,20 @@ test('peça concluída inteira antes da janela é descartada', () => {
     estimativas: [est(17, 4)],
   }), cal);
   assert.equal(r.pecas.length, 0);
+  assert.equal(r.aConferir.length, 0);
 });
 
-test('passagem para o posto Sem Mont./Custom. não recebe peça → A conferir', () => {
+test('passagem para o posto Sem Mont./Custom. ou inexistente não recebe peça → A conferir (posto-invalido)', () => {
   const r = lerApontamentos(dados({
-    postoUsuario: [passagem(1, AVULSAS)],
-    pedidos: [pedido(18, { montagem: ap('2026-11-24 09:00:00', null, 1) })],
-    estimativas: [est(18, 4)],
+    postoUsuario: [passagem(1, AVULSAS), passagem(2, 99)],
+    pedidos: [
+      pedido(18, { montagem: ap('2026-11-24 09:00:00', null, 1) }),
+      pedido(22, { montagem: ap('2026-11-24 09:00:00', null, 2) }),
+    ],
+    estimativas: [est(18, 4), est(22, 4)],
   }), cal);
   assert.equal(r.pecas.length, 0);
-  assert.deepEqual(r.aConferir.map((i) => i.oc), [18]);
+  assert.deepEqual(r.aConferir.map((i) => [i.oc, i.usuarioId, i.motivo]), [[18, 1, 'posto-invalido'], [22, 2, 'posto-invalido']]);
   assert.equal(AVULSAS in r.fimTravado, false);
 });
 
@@ -326,11 +333,160 @@ test('andamento iniciado hoje: realizado conta só os quartos da peça já come�
   assert.deepEqual(p.slots, [HOJE * Q + 2, HOJE * Q + 3]); // estica até o fim de hoje
 });
 
-test('estimativa ausente → duração 1 e estimativa null', () => {
+test('estimativa ausente → duração 1, estimativa null e nunca estoura', () => {
   const r = lerApontamentos(dados({
     pedidos: [pedido(21, { montagem: ap('2026-11-24 09:00:00', null, 1) })],
   }), cal);
   const p = peca(r, 21);
   assert.equal(p.estimativa, null);
-  assert.equal(p.estourou, true);
+  assert.equal(p.estourou, false);
+  // 1 quarto previsto, mas estica até o fim de hoje
+  assert.deepEqual(p.slots, faixa(cal.diaDe('2026-11-24') * Q, HOJE * Q + 3));
+});
+
+// ── Correções da revisão ───────────────────────────────────────────
+
+test('sem responsável e sem fim → A conferir (sem-responsavel)', () => {
+  const r = lerApontamentos(dados({
+    pedidos: [pedido(30, { montagem: ap('2026-11-24 09:00:00', null, null) })],
+    estimativas: [est(30, 4)],
+  }), cal);
+  assert.equal(r.pecas.length, 0);
+  assert.deepEqual(r.aConferir, [{ oc: 30, setor: 'M', parte: 'montagem', usuarioId: null, inicio: '2026-11-24 09:00:00', motivo: 'sem-responsavel' }]);
+  assert.equal(r.avulsasConcluidas.size, 0);
+});
+
+test('sem responsável com fim em outro dia → A conferir (sem-responsavel), mesmo com estimativa zerada', () => {
+  const r = lerApontamentos(dados({
+    pedidos: [pedido(31, { montagem: ap('2026-11-23 09:00:00', '2026-11-24 09:00:00', null) })],
+    estimativas: [est(31, 0, 0, 0)],
+  }), cal);
+  assert.equal(r.pecas.length, 0);
+  assert.deepEqual(r.aConferir.map((i) => [i.oc, i.motivo]), [[31, 'sem-responsavel']]);
+  assert.equal(r.avulsasConcluidas.size, 0);
+});
+
+test('sem responsável no mesmo dia, mas ambiente com estimativa → não é avulsa: A conferir', () => {
+  const r = lerApontamentos(dados({
+    pedidos: [pedido(32, { montagem: ap('2026-11-24 10:00:00', '2026-11-24 10:00:00', null) })],
+    estimativas: [est(32, 4)],
+  }), cal);
+  assert.equal(r.avulsasConcluidas.has(32), false);
+  assert.deepEqual(r.aConferir.map((i) => [i.oc, i.motivo]), [[32, 'sem-responsavel']]);
+});
+
+test('customização: acabamento sem responsável não se junta aos painéis', () => {
+  const r = lerApontamentos(dados({
+    pedidos: [pedido(33, {
+      paineis: ap('2026-11-24 07:30:00', '2026-11-24 12:00:00', 3),
+      acabamento: ap('2026-11-24 13:00:00', '2026-11-24 15:00:00', null),
+    })],
+    estimativas: [est(33, null, 2, 2)],
+  }), cal);
+  assert.equal(r.pecas.length, 1);
+  const p = r.pecas[0];
+  assert.deepEqual(p.partes, ['paineis']);
+  assert.equal(p.estimativa, 2);
+  assert.equal(p.estado, 'concluido');
+  assert.deepEqual(p.slots, faixa(cal.diaDe('2026-11-24') * Q, cal.diaDe('2026-11-24') * Q + 1));
+  assert.deepEqual(r.aConferir.map((i) => [i.oc, i.parte, i.motivo]), [[33, 'acabamento', 'sem-responsavel']]);
+});
+
+test('dois serviços curtos no mesmo ¼ do posto fixo → o primeiro fica agrupado no segundo', () => {
+  const r = lerApontamentos(dados({
+    pedidos: [
+      pedido(34, { montagem: ap('2026-11-24 07:30:00', '2026-11-24 08:00:00', 1) }),
+      pedido(35, { montagem: ap('2026-11-24 08:30:00', '2026-11-24 09:00:00', 1) }),
+    ],
+    estimativas: [est(34, 1), est(35, 1)],
+  }), cal);
+  const a = peca(r, 34), b = peca(r, 35);
+  assert.equal(a.estado, 'concluido');
+  assert.deepEqual(a.slots, []);
+  assert.equal(a.agrupadaEm, b.id);
+  assert.deepEqual(b.slots, [cal.diaDe('2026-11-24') * Q]);
+  assert.equal(b.agrupadaEm, undefined);
+  assert.equal(r.aConferir.length, 0);
+});
+
+test('concluído que passa do início da seguinte é cortado nele', () => {
+  const r = lerApontamentos(dados({
+    pedidos: [
+      pedido(36, { montagem: ap('2026-11-23 07:30:00', '2026-11-25 16:00:00', 1) }),
+      pedido(37, { montagem: ap('2026-11-24 13:00:00', '2026-11-24 16:00:00', 1) }),
+    ],
+    estimativas: [est(36, 8), est(37, 2)],
+  }), cal);
+  const a = peca(r, 36), b = peca(r, 37);
+  const ter = cal.diaDe('2026-11-24') * Q;
+  assert.equal(a.estado, 'concluido');
+  assert.deepEqual(a.slots, faixa(cal.diaDe('2026-11-23') * Q, ter + 1));
+  assert.deepEqual(b.slots, [ter + 2, ter + 3]);
+});
+
+test('transferência no posto fixo: peça aberta do ocupante anterior entra em pausa quando o novo começa', () => {
+  const r = lerApontamentos(dados({
+    postoUsuario: [
+      passagem(1, M1, null, '2026-11-24 10:00:00'),
+      passagem(2, M1, '2026-11-24 10:00:00', null),
+    ],
+    pedidos: [
+      pedido(38, { montagem: ap('2026-11-23 07:30:00', null, 1) }),
+      pedido(39, { montagem: ap('2026-11-24 13:00:00', null, 2) }),
+    ],
+    estimativas: [est(38, 20), est(39, 20)],
+  }), cal);
+  const a = peca(r, 38), b = peca(r, 39);
+  const ter = cal.diaDe('2026-11-24') * Q;
+  assert.equal(a.postoId, M1);
+  assert.equal(a.usuarioId, 1);
+  assert.equal(a.estado, 'pausa');
+  assert.equal(a.slots[a.slots.length - 1], ter + 1);
+  assert.equal(b.postoId, M1);
+  assert.equal(b.estado, 'andamento');
+  assert.equal(b.inicio, ter + 2);
+});
+
+test('pausa aberta inteira antes da janela → A conferir (fora-da-janela); concluída antes da janela é descartada', () => {
+  const r = lerApontamentos(dados({
+    pedidos: [
+      pedido(40, { montagem: ap('2026-10-01 07:30:00', null, 1) }),
+      pedido(41, { montagem: ap('2026-10-05 07:30:00', '2026-10-06 16:00:00', 1) }),
+    ],
+    estimativas: [est(40, 4), est(41, 4)],
+  }), cal);
+  assert.equal(r.pecas.length, 0);
+  assert.deepEqual(r.aConferir, [{ oc: 40, setor: 'M', parte: 'montagem', usuarioId: 1, inicio: '2026-10-01 07:30:00', motivo: 'fora-da-janela' }]);
+  assert.equal(r.fimTravado[M1], 0);
+});
+
+test('início depois do fim da janela → A conferir (fora-da-janela)', () => {
+  const r = lerApontamentos(dados({
+    pedidos: [pedido(42, { montagem: ap('2027-01-20 07:30:00', '2027-01-20 16:00:00', 1) })],
+    estimativas: [est(42, 4)],
+  }), cal);
+  assert.equal(r.pecas.length, 0);
+  assert.deepEqual(r.aConferir.map((i) => [i.oc, i.motivo]), [[42, 'fora-da-janela']]);
+});
+
+test('estourou só quando o realizado passa da estimativa (igual não estoura)', () => {
+  // sexta 27/11 inteira = 4 quartos; segunda 30/11 às 07h ainda não começou nenhum ¼
+  const r = lerApontamentos(dados({
+    agora: '2026-11-30 07:00:00',
+    pedidos: [pedido(43, { montagem: ap('2026-11-27 07:30:00', null, 1) })],
+    estimativas: [est(43, 4)],
+  }), cal);
+  const p = peca(r, 43);
+  assert.equal(p.realizado, 4);
+  assert.equal(p.estourou, false);
+});
+
+test('estimativa zero na peça iniciada → nunca estoura', () => {
+  const r = lerApontamentos(dados({
+    pedidos: [pedido(44, { montagem: ap('2026-11-25 07:30:00', null, 1) })],
+    estimativas: [est(44, 0, 2, 2)],
+  }), cal);
+  const p = peca(r, 44);
+  assert.equal(p.realizado, 3);
+  assert.equal(p.estourou, false);
 });

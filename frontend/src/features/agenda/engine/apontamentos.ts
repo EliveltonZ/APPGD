@@ -2,7 +2,9 @@
 // Transforma os registros do chão de fábrica em "peças" fixas na agenda, com estado
 // (andamento / pausa / concluído), e separa o que precisa de conferência ("A conferir")
 // e as peças avulsas já concluídas. Porta a função base() do protótipo (linhas 713–755).
-import type { Apontamento, DadosAgenda, Estimativa, Posto, TipoPosto } from './tipos.ts';
+// Regra geral: nenhum apontamento some — ou vira peça, ou peça avulsa, ou item de A conferir
+// (a única exceção é peça concluída inteira antes da janela do calendário, que é só histórico).
+import type { Apontamento, DadosAgenda, Estimativa, Posto } from './tipos.ts';
 import type { Calendario } from './calendario.ts';
 import { Q, avancarUteis, quartosPassados, slotDe } from './calendario.ts';
 
@@ -23,14 +25,30 @@ export interface Peca {
   estimativa: number | null;
   realizado: number | null;
   estourou: boolean;
+  /**
+   * Peça que começou no mesmo ¼ que a seguinte do mesmo posto (serviços curtos):
+   * fica sem quartos próprios (slots vazio) e aqui vai o id da peça que ocupa aquele ¼,
+   * para a grade mostrar "+1" dentro dela.
+   */
+  agrupadaEm?: string;
 }
+
+/**
+ * Por que o apontamento foi para A conferir:
+ * - sem-posto: a pessoa não tem passagem válida em nenhum posto no horário do início;
+ * - posto-invalido: a passagem aponta para um posto inexistente ou do tipo Sem Mont./Custom.;
+ * - sem-responsavel: apontamento sem responsável que não é peça avulsa;
+ * - fora-da-janela: pausa aberta inteira antes da janela, ou início depois do fim da janela.
+ */
+export type MotivoConferir = 'sem-posto' | 'sem-responsavel' | 'posto-invalido' | 'fora-da-janela';
 
 export interface ItemConferir {
   oc: number;
   setor: 'M' | 'C';
   parte: Parte;
-  usuarioId: number;
+  usuarioId: number | null;
   inicio: string;
+  motivo: MotivoConferir;
 }
 
 export interface ResultadoApontamentos {
@@ -38,6 +56,7 @@ export interface ResultadoApontamentos {
   /** Por posto: primeiro slot depois do último bloco iniciado (base da fila). 0 = posto sem peça. */
   fimTravado: Record<number, number>;
   aConferir: ItemConferir[];
+  /** O.C. de ambientes com estimativa toda zerada (Sem Mont./Custom.) que já tiveram o apontamento avulso. */
   avulsasConcluidas: Set<number>;
 }
 
@@ -46,7 +65,7 @@ interface Bruta {
   id: string;
   oc: number;
   setor: 'M' | 'C';
-  partes: Parte[];
+  partes: { parte: Parte; inicio: string }[];
   posto: Posto;
   usuarioId: number;
   ini: number;
@@ -57,11 +76,8 @@ interface Bruta {
 }
 
 // Como cada etapa iniciada foi classificada
-type Leitura =
-  | { tipo: 'avulsa' }
-  | { tipo: 'ignorar' }
-  | { tipo: 'conferir'; item: ItemConferir }
-  | { tipo: 'posto'; parte: Parte; posto: Posto; resp: number; ap: Apontamento & { inicio: string }; ini: number; fimAte: number | null };
+type ComPosto = { tipo: 'posto'; parte: Parte; posto: Posto; resp: number; inicio: string; ini: number; fimAte: number | null };
+type Leitura = { tipo: 'avulsa' } | { tipo: 'conferir'; item: ItemConferir } | ComPosto;
 
 const data = (txt: string): string => txt.slice(0, 10);
 
@@ -76,9 +92,8 @@ export function lerApontamentos(dados: DadosAgenda, cal: Calendario): ResultadoA
   // Posto da pessoa no horário do início: passagem com desde vazio ou ≤ início e ate vazio ou > início.
   // Os horários são textos "AAAA-MM-DD HH:MM:SS", então comparar texto = comparar data/hora.
   // Se houver mais de uma válida, vale a mais recente (maior "desde").
-  // Posto inexistente ou do tipo "Sem Mont./Custom." não recebe peça → null (vai para A conferir).
   // Posto inativo continua valendo: o histórico não pode sumir da agenda.
-  const postoDe = (resp: number, inicio: string): Posto | null => {
+  const postoDe = (resp: number, inicio: string): Posto | 'sem-posto' | 'posto-invalido' => {
     let melhor: { posto: number; desde: string } | null = null;
     for (const pu of dados.postoUsuario) {
       if (pu.usuario !== resp) continue;
@@ -87,60 +102,61 @@ export function lerApontamentos(dados: DadosAgenda, cal: Calendario): ResultadoA
       const desde = pu.desde ?? '';
       if (!melhor || desde > melhor.desde) melhor = { posto: pu.posto, desde };
     }
-    if (!melhor) return null;
+    if (!melhor) return 'sem-posto';
     const p = postoPorId.get(melhor.posto);
-    return p && p.tipo !== 'avulsas' ? p : null;
+    // Posto inexistente ou "Sem Mont./Custom." nunca recebe peça
+    return p && p.tipo !== 'avulsas' ? p : 'posto-invalido';
   };
 
   // Slot exclusivo do fim. Fim anterior ao início → tratado como fim = início (1 quarto).
-  const fimAteDe = (ap: Apontamento & { inicio: string }, ini: number): number | null => {
-    if (ap.fim == null) return null;
-    if (ap.fim < ap.inicio) return ini + 1;
-    return Math.max(slotDe(cal, ap.fim, 'fim'), ini) + 1;
+  const fimAteDe = (inicio: string, fim: string | null, ini: number): number | null => {
+    if (fim == null) return null;
+    if (fim < inicio) return ini + 1;
+    return Math.max(slotDe(cal, fim, 'fim'), ini) + 1;
   };
 
-  const ler = (oc: number, setor: 'M' | 'C', parte: Parte, ap: Apontamento): Leitura | null => {
+  const ler = (oc: number, setor: 'M' | 'C', parte: Parte, ap: Apontamento, est: Estimativa | undefined): Leitura | null => {
     if (ap.inicio == null) return null;
     const inicio = ap.inicio;
     if (ap.resp == null) {
-      // Peça avulsa: sem responsável e com início e fim no mesmo dia.
-      if (ap.fim != null && data(ap.fim) === data(inicio)) return { tipo: 'avulsa' };
-      // Sem responsável e fora do padrão de avulsa: não há pessoa para ligar a um posto
-      // (ItemConferir exige usuarioId) → ignorado.
-      return { tipo: 'ignorar' };
+      // Peça avulsa: ambiente com estimativa toda zerada (Sem Mont./Custom.), sem responsável
+      // e com início e fim no mesmo dia. Fora disso, sem responsável → A conferir.
+      const tudoZerado = !!est && est.montagem === 0 && est.paineis === 0 && est.acabamento === 0;
+      if (tudoZerado && ap.fim != null && data(ap.fim) === data(inicio)) return { tipo: 'avulsa' };
+      return { tipo: 'conferir', item: { oc, setor, parte, usuarioId: null, inicio, motivo: 'sem-responsavel' } };
     }
     const posto = postoDe(ap.resp, inicio);
-    if (!posto) return { tipo: 'conferir', item: { oc, setor, parte, usuarioId: ap.resp, inicio } };
-    const apI = { ...ap, inicio };
+    if (typeof posto === 'string') return { tipo: 'conferir', item: { oc, setor, parte, usuarioId: ap.resp, inicio, motivo: posto } };
     const ini = slotDe(cal, inicio, 'inicio');
-    return { tipo: 'posto', parte, posto, resp: ap.resp, ap: apI, ini, fimAte: fimAteDe(apI, ini) };
+    return { tipo: 'posto', parte, posto, resp: ap.resp, inicio, ini, fimAte: fimAteDe(inicio, ap.fim, ini) };
   };
 
   for (const ped of dados.pedidos) {
     const est = estPorOc.get(ped.oc);
 
     // ── Montagem ──
-    const m = ler(ped.oc, 'M', 'montagem', ped.montagem);
+    const m = ler(ped.oc, 'M', 'montagem', ped.montagem, est);
     if (m?.tipo === 'avulsa') avulsasConcluidas.add(ped.oc);
     else if (m?.tipo === 'conferir') aConferir.push(m.item);
     else if (m?.tipo === 'posto') {
       brutas.push({
-        id: `${ped.oc}:M`, oc: ped.oc, setor: 'M', partes: ['montagem'], posto: m.posto, usuarioId: m.resp,
-        ini: m.ini, inicioTxt: m.ap.inicio, fimAte: m.fimAte, estimativa: est?.montagem ?? null,
+        id: `${ped.oc}:M`, oc: ped.oc, setor: 'M', partes: [{ parte: 'montagem', inicio: m.inicio }], posto: m.posto,
+        usuarioId: m.resp, ini: m.ini, inicioTxt: m.inicio, fimAte: m.fimAte, estimativa: est?.montagem ?? null,
       });
     }
 
     // ── Customização (painéis + acabamento) ──
     const partesC: ('paineis' | 'acabamento')[] = ['paineis', 'acabamento'];
-    const leituras = partesC.map((k) => ler(ped.oc, 'C', k, ped[k]));
+    // "Começadas" = iniciadas e não avulsas (inclui as que foram para A conferir)
     const comecadas: Leitura[] = [];
-    leituras.forEach((l) => {
-      if (!l) return;
-      if (l.tipo === 'avulsa') avulsasConcluidas.add(ped.oc);
-      else if (l.tipo === 'conferir') { aConferir.push(l.item); comecadas.push(l); }
-      else if (l.tipo === 'posto') comecadas.push(l);
-    });
-    const comPosto = comecadas.filter((l): l is Extract<Leitura, { tipo: 'posto' }> => l.tipo === 'posto');
+    for (const k of partesC) {
+      const l = ler(ped.oc, 'C', k, ped[k], est);
+      if (!l) continue;
+      if (l.tipo === 'avulsa') { avulsasConcluidas.add(ped.oc); continue; }
+      if (l.tipo === 'conferir') aConferir.push(l.item);
+      comecadas.push(l);
+    }
+    const comPosto = comecadas.filter((l): l is ComPosto => l.tipo === 'posto');
     if (!comPosto.length) continue;
 
     const umaPeca = comecadas.length === 1 || (comPosto.length === 2 && comPosto[0].posto.id === comPosto[1].posto.id);
@@ -152,26 +168,20 @@ export function lerApontamentos(dados: DadosAgenda, cal: Calendario): ResultadoA
       let fimAte: number | null = null;
       if (contam.every((k) => ped[k].fim != null)) {
         fimAte = primeira.ini + 1;
-        for (const k of contam) {
-          const ap = ped[k];
-          if (ap.inicio == null) continue;
-          const apI = { ...ap, inicio: ap.inicio };
-          const f = fimAteDe(apI, slotDe(cal, ap.inicio, 'inicio'));
-          if (f != null) fimAte = Math.max(fimAte, f);
-        }
+        for (const l of comPosto) if (l.fimAte != null) fimAte = Math.max(fimAte, l.fimAte);
       }
       const pa = est?.paineis ?? null, ac = est?.acabamento ?? null;
       brutas.push({
-        id: `${ped.oc}:C`, oc: ped.oc, setor: 'C', partes: comPosto.map((l) => l.parte), posto: primeira.posto,
-        usuarioId: primeira.resp, ini: primeira.ini, inicioTxt: primeira.ap.inicio, fimAte,
+        id: `${ped.oc}:C`, oc: ped.oc, setor: 'C', partes: comPosto.map((l) => ({ parte: l.parte, inicio: l.inicio })),
+        posto: primeira.posto, usuarioId: primeira.resp, ini: primeira.ini, inicioTxt: primeira.inicio, fimAte,
         estimativa: pa == null && ac == null ? null : (pa ?? 0) + (ac ?? 0),
       });
     } else {
-      // Pessoas de postos diferentes: uma peça por parte, cada uma com a sua estimativa.
+      // Pessoas de postos diferentes (ou uma parte em A conferir): uma peça por parte, cada uma com a sua estimativa.
       for (const l of comPosto) {
         brutas.push({
-          id: `${ped.oc}:C:${l.parte}`, oc: ped.oc, setor: 'C', partes: [l.parte], posto: l.posto,
-          usuarioId: l.resp, ini: l.ini, inicioTxt: l.ap.inicio, fimAte: l.fimAte,
+          id: `${ped.oc}:C:${l.parte}`, oc: ped.oc, setor: 'C', partes: [{ parte: l.parte, inicio: l.inicio }],
+          posto: l.posto, usuarioId: l.resp, ini: l.ini, inicioTxt: l.inicio, fimAte: l.fimAte,
           estimativa: est?.[l.parte] ?? null,
         });
       }
@@ -181,6 +191,7 @@ export function lerApontamentos(dados: DadosAgenda, cal: Calendario): ResultadoA
   // ── Estados por posto (Bancada Livre: por pessoa dentro do posto) ──
   const hoje = cal.diaDe(dados.agora);
   const fimHoje = (hoje + 1) * Q;
+  // Slot logo depois do último ¼ já começado (um ¼ conta inteiro a partir do seu início)
   const agoraSlot = hoje * Q + quartosPassados(dados.agora);
   const contarUteis = (de: number, ate: number): number => {
     let c = 0;
@@ -190,8 +201,7 @@ export function lerApontamentos(dados: DadosAgenda, cal: Calendario): ResultadoA
 
   const grupos = new Map<string, Bruta[]>();
   for (const b of brutas) {
-    const tipo: TipoPosto = b.posto.tipo;
-    const chave = tipo === 'bancada' ? `${b.posto.id}:${b.usuarioId}` : `${b.posto.id}`;
+    const chave = b.posto.tipo === 'bancada' ? `${b.posto.id}:${b.usuarioId}` : `${b.posto.id}`;
     const g = grupos.get(chave);
     if (g) g.push(b); else grupos.set(chave, [b]);
   }
@@ -200,13 +210,16 @@ export function lerApontamentos(dados: DadosAgenda, cal: Calendario): ResultadoA
   for (const p of dados.postos) if (p.tipo !== 'avulsas') fimTravado[p.id] = 0;
 
   const pecas: Peca[] = [];
+  const foraDaJanela = (b: Bruta) => {
+    for (const p of b.partes) aConferir.push({ oc: b.oc, setor: b.setor, parte: p.parte, usuarioId: b.usuarioId, inicio: p.inicio, motivo: 'fora-da-janela' });
+  };
   for (const lista of grupos.values()) {
     lista.sort((x, y) => x.ini - y.ini || (x.inicioTxt < y.inicioTxt ? -1 : x.inicioTxt > y.inicioTxt ? 1 : 0) || x.oc - y.oc);
-    lista.forEach((b, i) => {
+    // Peça de cada posição da lista (null = não entrou na grade)
+    const doGrupo: (Peca | null)[] = lista.map((b, i) => {
       const prox = lista[i + 1];
       let fim: number;
       let estado: Peca['estado'];
-      let estourou = false;
       if (b.fimAte != null) {
         // Concluída: o fim é cortado no início da seguinte, se passar dele.
         fim = prox && b.fimAte > prox.ini ? prox.ini : b.fimAte;
@@ -218,31 +231,45 @@ export function lerApontamentos(dados: DadosAgenda, cal: Calendario): ResultadoA
       } else {
         // Última sem fim: em andamento até o fim de hoje ou o fim previsto, o que for maior.
         const dur = b.estimativa != null && b.estimativa > 0 ? b.estimativa : 1;
-        const previsto = avancarUteis(cal, b.ini, dur);
-        fim = Math.max(previsto, fimHoje);
+        fim = Math.max(avancarUteis(cal, b.ini, dur), fimHoje);
         estado = 'andamento';
-        // Estourou quando o momento atual já passou do fim previsto.
-        estourou = agoraSlot > previsto;
       }
 
-      // Janela do calendário: os estados acima usam os slots reais (histórico completo);
-      // a peça que começou antes da janela é mostrada a partir do slot 0, e a que fica
-      // inteira fora da janela (terminou antes dela ou começa depois) é descartada.
-      if (fim <= 0 || b.ini >= N) return;
+      // Janela do calendário: os estados acima usam os slots reais (histórico completo).
+      // - começou antes da janela → mostrada a partir do slot 0;
+      // - concluída inteira antes da janela → descartada (é só histórico);
+      // - aberta inteira antes da janela, ou início depois do fim da janela → A conferir ("fora-da-janela").
+      if (b.ini >= N || fim <= 0) {
+        if (estado !== 'concluido' || b.ini >= N) foraDaJanela(b);
+        return null;
+      }
       const de = Math.max(b.ini, 0);
       const ate = Math.min(fim, N);
       const slots: number[] = [];
       for (let s = de; s < ate; s++) if (cal.util(Math.floor(s / Q))) slots.push(s);
 
-      // Realizado: quartos úteis da peça já começados até agora (um ¼ conta inteiro a partir do seu início).
-      const realizado = estado === 'concluido' ? null : contarUteis(b.ini, Math.min(fim, agoraSlot));
+      // Realizado (andamento e pausa): quartos úteis desde o início até agora.
+      // Não desconta a pausa (spec 6.7: o terminal não registra quando a pausa começou/terminou).
+      const realizado = estado === 'concluido' ? null : contarUteis(b.ini, agoraSlot);
+      const estourou = realizado != null && b.estimativa != null && b.estimativa > 0 && realizado > b.estimativa;
 
-      pecas.push({
-        id: b.id, oc: b.oc, setor: b.setor, partes: b.partes, postoId: b.posto.id, usuarioId: b.usuarioId,
-        inicio: de, slots, estado, estimativa: b.estimativa, realizado, estourou,
-      });
       fimTravado[b.posto.id] = Math.max(fimTravado[b.posto.id] ?? 0, ate);
+      return {
+        id: b.id, oc: b.oc, setor: b.setor, partes: b.partes.map((p) => p.parte), postoId: b.posto.id,
+        usuarioId: b.usuarioId, inicio: de, slots, estado, estimativa: b.estimativa, realizado, estourou,
+      };
     });
+
+    // Peças que ficaram sem quartos por começarem no mesmo ¼ que a seguinte: agrupadas na
+    // próxima peça da lista que ocupa a grade (nada se sobrepõe e nada vai para A conferir).
+    doGrupo.forEach((p, i) => {
+      if (!p || p.slots.length) return;
+      for (let j = i + 1; j < doGrupo.length; j++) {
+        const q = doGrupo[j];
+        if (q && q.slots.length) { p.agrupadaEm = q.id; break; }
+      }
+    });
+    for (const p of doGrupo) if (p) pecas.push(p);
   }
 
   return { pecas, fimTravado, aConferir, avulsasConcluidas };
