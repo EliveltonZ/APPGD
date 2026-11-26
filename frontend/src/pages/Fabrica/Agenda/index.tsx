@@ -5,6 +5,7 @@ import { fetchAgenda } from "../../../services/agenda";
 import { montarAgenda } from "../../../features/agenda/engine/montar";
 import type { DadosAgenda } from "../../../features/agenda/engine/tipos";
 import { AgendaHeader } from "../../../features/agenda/components/AgendaHeader";
+import { AgendaGrade } from "../../../features/agenda/components/AgendaGrade";
 import "./Agenda.css";
 
 const UMA_HORA_MS = 3_600_000;
@@ -24,6 +25,7 @@ export function AgendaPage() {
   const [dados, setDados] = useState<DadosAgenda | null>(null);
   const [atualizadoEm, setAtualizadoEm] = useState("");
   const [atualizando, setAtualizando] = useState(false);
+  const [selecionado, setSelecionado] = useState<string | null>(null);
   const [fixado, setFixado] = useState(() => {
     try { return localStorage.getItem("agenda.painelFixado") === "1"; } catch { return false; }
   });
@@ -102,15 +104,15 @@ export function AgendaPage() {
       <main className="agenda-corpo">
         {erroMontar && <p>Não foi possível montar a agenda com os dados recebidos. Clique em ↻ ou avise o responsável.</p>}
         {!agenda && !erroMontar && (atualizando ? <p>Carregando a Agenda…</p> : <p>Não foi possível carregar a Agenda. Use o botão ↻ para tentar de novo.</p>)}
-        {agenda && (
-          <>
-            <strong>Dados carregados (a grade vem na próxima tarefa)</strong>
-            <ul>
-              <li>Blocos na fila: {agenda.fila.length}</li>
-              <li>Peças na grade: {agenda.pecas.length}</li>
-              <li>Pedidos sem estimativa: {agenda.semEstimativa.length}</li>
-            </ul>
-          </>
+        {agenda && dados && (
+          <AgendaGrade
+            agenda={agenda}
+            dados={dados}
+            selecionado={selecionado}
+            onSelecionar={setSelecionado}
+            onAbrirDetalhe={() => { /* a Tarefa 11 abre os detalhes do bloco */ }}
+            onPassarMouse={() => { /* a Tarefa 11 mostra a caixa de informações */ }}
+          />
         )}
       </main>
     </div>
