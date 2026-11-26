@@ -180,3 +180,28 @@ test('validarDesdeInicio: formato estrito, pessoa da lista, horário de Brasíli
     assert.throws(() => s.validarDesdeInicio(ruim, [7]), (e) => e.code === 'VALIDACAO' && !!e.errors.desdeInicio, JSON.stringify(ruim));
   }
 });
+
+test('desdeInicio: posto fixo ocupado por outra pessoa (desde antes ou depois do início) → erro', () => {
+  for (const desde of [null, new Date('2026-11-01T12:00:00Z'), new Date('2026-11-22T12:00:00Z')]) {
+    const abertas = [{ id: 80, usuarioId: 8, postoId: 2, desde, criadoEm: ontem }];
+    assert.throws(() => s.planejarPessoasDoPosto({
+      postoId: 2, usuarioIds: [7], abertas, comHistorico: new Set([7, 8]), agora,
+      desdeInicio: { usuarioId: 7, inicio }, posto: { nome: 'M2', tipo: 'fixo' }, nomes: new Map([[8, 'bia']]),
+    }), (e) => e.errors.desdeInicio === 'O Posto M2 já estava com bia nesse horário — tire bia do posto pelo cadastro antes, ou escolha outro posto');
+  }
+});
+test('desdeInicio: bancada ocupada aceita (várias pessoas ao mesmo tempo)', () => {
+  const abertas = [{ id: 81, usuarioId: 8, postoId: 4, desde: null, criadoEm: ontem }];
+  const r = s.planejarPessoasDoPosto({
+    postoId: 4, usuarioIds: [8, 7], abertas, comHistorico: new Set([7, 8]), agora,
+    desdeInicio: { usuarioId: 7, inicio }, posto: { nome: 'Bancada Livre', tipo: 'bancada' }, nomes: new Map([[8, 'bia']]),
+  });
+  assert.deepEqual(r, { apagar: [], fechar: [], criar: [{ usuarioId: 7, postoId: 4, desde: inicio }] });
+});
+test('desdeInicio: posto fixo vago aceita', () => {
+  const r = s.planejarPessoasDoPosto({
+    postoId: 2, usuarioIds: [7], abertas: [], comHistorico: new Set([7]), agora,
+    desdeInicio: { usuarioId: 7, inicio }, posto: { nome: 'M2', tipo: 'fixo' },
+  });
+  assert.deepEqual(r.criar, [{ usuarioId: 7, postoId: 2, desde: inicio }]);
+});

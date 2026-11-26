@@ -87,6 +87,18 @@ function planejarPessoasDoPosto(entrada) {
         desdeInicio: `${nome} esteve em outro posto até ${fmtDate(ultimoAte).slice(0, 16)}, depois desse início — ajuste pelo cadastro de postos`,
       });
     }
+    // Posto fixo é de uma pessoa só: se outra pessoa está nele (desde antes ou desde depois desse
+    // início), começar a nova no passado sobreporia o período dela. Bancada aceita várias pessoas.
+    const posto = entrada.posto || null;
+    if (posto && posto.tipo === 'fixo') {
+      const ocupante = abertas.find((l) => l.postoId === postoId && l.usuarioId !== diUsuario);
+      if (ocupante) {
+        const quem = (entrada.nomes && entrada.nomes.get(ocupante.usuarioId)) || `Usuário ${ocupante.usuarioId}`;
+        throw new ValidationError({
+          desdeInicio: `O Posto ${posto.nome} já estava com ${quem} nesse horário — tire ${quem} do posto pelo cadastro antes, ou escolha outro posto`,
+        });
+      }
+    }
   }
 
   for (const usuarioId of ids) {

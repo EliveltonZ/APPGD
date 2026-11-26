@@ -154,6 +154,8 @@ async function definirPessoasDoPosto(postoId, usuarioIds, agora, desdeInicio = n
     // Para o desdeInicio: última saída de posto da pessoa (o novo "desde" não pode ser antes dela) e o nome
     let ultimoAte = null;
     let nomeDesde = null;
+    let posto = null;
+    const nomes = new Map();
     if (desdeInicio) {
       ultimoAte = await AgendaPostoUsuario.max('ate', {
         where: { usuarioId: desdeInicio.usuarioId, ate: { [Op.ne]: null } },
@@ -161,11 +163,19 @@ async function definirPessoasDoPosto(postoId, usuarioIds, agora, desdeInicio = n
       });
       const u = await Usuario.findByPk(desdeInicio.usuarioId, { attributes: ['login'], transaction });
       nomeDesde = u ? u.login : null;
+      // Tipo e nome do posto e nomes de quem está nele (para recusar sobreposição em posto fixo)
+      const p = await AgendaPostos.findByPk(postoId, { attributes: ['nome', 'tipo'], transaction });
+      posto = p ? { nome: p.nome, tipo: p.tipo } : null;
+      const ocupantes = [...new Set(abertas.filter((l) => Number(l.postoId) === Number(postoId)).map((l) => Number(l.usuarioId)))];
+      if (ocupantes.length) {
+        const us = await Usuario.findAll({ attributes: ['id', 'login'], where: { id: { [Op.in]: ocupantes } }, transaction });
+        us.forEach((x) => nomes.set(Number(x.id), x.login));
+      }
     }
 
     const { apagar, fechar, criar } = planejarPessoasDoPosto({
       postoId, usuarioIds, abertas, comHistorico, agora,
-      desdeInicio, ultimoAte: paraData(ultimoAte), nomeDesde,
+      desdeInicio, ultimoAte: paraData(ultimoAte), nomeDesde, posto, nomes,
     });
 
     // Primeiro apaga/fecha, depois cria — senão o índice de "uma ligação aberta por pessoa" reclama
