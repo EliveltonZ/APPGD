@@ -116,6 +116,8 @@ export const ROUTE_ITEMS = [
   buildSidebarList('paradas_admin', '/fabrica/paradas', 'fabrica', 'Paradas Admin', false, true),
   buildSidebarList('estoque_reservar', '/fabrica/validar-xml', 'fabrica', 'Validar XML'),
   buildSidebarList('fabrica_solicitacao_interna', '/fabrica/solicitacao-interna', 'fabrica', 'Solicitação Interna'),
+  buildSidebarList('agenda_ver', '/fabrica/agenda', 'fabrica', 'Agenda'),
+  buildSidebarList('agenda_editar', '/fabrica/agenda', 'fabrica', 'Agenda (editar)', false, true),
 
   // ── Logística ──────────────────────────────────────────────────────────────
   buildSidebarList('logistica_status', '/logistica/status', 'logistica', 'Status'),

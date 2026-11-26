@@ -76,6 +76,8 @@ export function toAuthUser(r: RawAcesso): AuthUser {
     estoque_reservar:              Boolean(r.estoque_reservar),
     compras_lancamento_acessorios: Boolean(r.compras_lancamento_acessorios),
     fabrica_solicitacao_interna:   Boolean(r.fabrica_solicitacao_interna),
+    agenda_ver:                    Boolean(r.agenda_ver),
+    agenda_editar:                 Boolean(r.agenda_editar),
   };
   return {
     id:          String(r.id    ?? ''),
@@ -200,5 +202,7 @@ export async function saveAcessos(id: number, permissions: UserPermissions): Pro
     estoque_reservar:              permissions.estoque_reservar,
     compras_lancamento_acessorios: permissions.compras_lancamento_acessorios,
     fabrica_solicitacao_interna:   permissions.fabrica_solicitacao_interna,
+    agenda_ver:                    permissions.agenda_ver,
+    agenda_editar:                 permissions.agenda_editar,
   });
 }

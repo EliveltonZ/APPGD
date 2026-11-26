@@ -50,6 +50,7 @@ import { RelatoriosPcpPage } from "./pages/Fabrica/Relatorios";
 import { ParadasPage } from "./pages/Fabrica/Paradas";
 import { FabricaValidarXmlPage } from "./pages/Fabrica/ValidarXml";
 import { FabricaSolicitacaoInternaPage } from "./pages/Fabrica/SolicitacaoInterna";
+import { AgendaPage } from "./pages/Fabrica/Agenda";
 
 // ── Logística ─────────────────────────────────────────────────────────────────
 import { LogisticaStatusPage } from "./pages/Logistica/Status";
@@ -136,6 +137,8 @@ const PAGE_MAP: Record<string, ComponentType> = {
   pcp_relatorios: RelatoriosPcpPage,
   estoque_reservar: FabricaValidarXmlPage,
   fabrica_solicitacao_interna: FabricaSolicitacaoInternaPage,
+  agenda_ver: AgendaPage,
+  agenda_editar: AgendaPage,
   logistica_status: LogisticaStatusPage,
   assistencias_nova: AssistenciasNovaPage,
   assistencias_producao: AssistenciasProducaoPage,
