@@ -28,6 +28,7 @@ Usado exclusivamente pela equipe interna. Não é um e-commerce público.
 - **Nota Fiscal** — entrada de material no estoque (lê o XML da NF-e).
 - **Compras** — Necessidades → Orçamento → Confirmação → Pedido de Compra → Recebimento. `tblAcessorios` é o controle legado de acessórios, ainda em uso.
 - **Assistência (SAT)** — ordem pós-entrega; 4 visões: Nova, Produção, Logística, Qualidade.
+- **Agenda de Produção** — fila de montagem/customização por posto (Fábrica → Agenda), calculada no navegador a partir dos apontamentos; tabelas `tblAgenda*` (histórico de quem esteve em cada posto em `tblAgendaPostoUsuario`). Nunca grava em `tblProjetos`/`tblProducao`.
 - **Financeiro** — Valores dos pedidos; Plano de Contas (`tblPlanoContas`) e Centros de Custo (`tblCentrosCusto`) para classificar gastos.
 
 ---
