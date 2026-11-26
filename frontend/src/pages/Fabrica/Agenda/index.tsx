@@ -15,6 +15,7 @@ import type { OpcaoMenu } from "../../../features/agenda/components/MenuBloco";
 import type { ResultadoBusca } from "../../../features/agenda/engine/busca";
 import { acharItem, paresDe } from "../../../features/agenda/detalhe";
 import { CHAVE_AVISO_DIA, deveAvisarHoje, lerErroApi } from "../../../features/agenda/acoes";
+import { contarForaDaGrade } from "../../../features/agenda/grade";
 import { PainelAgenda } from "../../../features/agenda/components/PainelAgenda";
 import type { PainelHandle } from "../../../features/agenda/components/PainelAgenda";
 import { ModalSemEstimativa } from "../../../features/agenda/components/ModalSemEstimativa";
@@ -153,7 +154,9 @@ export function AgendaPage() {
   const abrirEstimativa = useCallback((oc: number) => setJanela({ tipo: "estimativa", oc }), []);
   const fecharJanela = useCallback(() => setJanela(null), []);
   const nSem = agenda?.semEstimativa.length ?? 0;
-  const nConferir = agenda ? agenda.aConferir.length + agenda.semPosto.length : 0;
+  // Blocos em posto sem coluna na grade (não são desenhados): contam em A conferir, para nada sumir sem aviso
+  const nForaDaGrade = useMemo(() => (agenda && dados ? contarForaDaGrade(agenda, dados) : 0), [agenda, dados]);
+  const nConferir = agenda ? agenda.aConferir.length + agenda.semPosto.length + nForaDaGrade : 0;
 
   // Ajustes durante o desenho (padrão do React para estado que depende de outro valor):
   // - avisos do dia: só abre se há algo em Sem estimativa ou A conferir e nenhuma outra janela está aberta;
@@ -296,6 +299,7 @@ export function AgendaPage() {
             onAbrirLista={abrirLista}
             onIrHoje={irHoje}
             onSalvarMargem={gravarMargem}
+            foraDaGrade={nForaDaGrade}
           />
         )}
         {erroMontar && <p>Não foi possível montar a agenda com os dados recebidos. Clique em ↻ ou avise o responsável.</p>}
@@ -342,7 +346,14 @@ export function AgendaPage() {
             <ModalSemEstimativa agenda={agenda} dados={dados} podeEditar={podeEditar} onFechar={fecharJanela} onSalvo={atualizar} />
           )}
           {janela.tipo === "conferir" && (
-            <ModalAConferir agenda={agenda} dados={dados} podeEditar={podeEditar} onFechar={fecharJanela} onSalvo={atualizar} />
+            <ModalAConferir
+              agenda={agenda}
+              dados={dados}
+              podeEditar={podeEditar}
+              foraDaGrade={nForaDaGrade}
+              onFechar={fecharJanela}
+              onSalvo={atualizar}
+            />
           )}
           {janela.tipo === "estimativa" && (
             <ModalEstimativa

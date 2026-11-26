@@ -312,3 +312,16 @@ test('13. lembretes: prazo no sábado → sexta; vencido sem conclusão → hoje
     { oc: 32, dia: a.cal.diaDe('2026-11-18'), concluido: true, atrasado: false },
   ]);
 });
+
+test('10. Sem estimativa: pedido com montagem, painéis e acabamento concluídos não entra; parte pendente entra', () => {
+  const fim = (r: number) => ap('2026-11-20 08:00:00', '2026-11-20 16:00:00', r);
+  const a = montarAgenda(dados({
+    pedidos: [
+      pedido(60, { montagem: fim(1), paineis: fim(3), acabamento: fim(3) }), // tudo concluído → fora
+      pedido(61, { montagem: fim(1) }), // montagem pronta, customização não iniciada → ainda precisa de estimativa
+      pedido(62, { montagem: fim(1), paineis: fim(3), acabamento: ap('2026-11-24 08:00:00', null, 3) }), // acabamento em andamento
+      pedido(63, { prazo: null, montagem: fim(1), paineis: fim(3), acabamento: fim(3) }), // sem prazo: continua pedindo a data
+    ],
+  }));
+  assert.deepEqual(a.semEstimativa, [{ oc: 61, semPrazo: false }, { oc: 62, semPrazo: false }, { oc: 63, semPrazo: true }]);
+});

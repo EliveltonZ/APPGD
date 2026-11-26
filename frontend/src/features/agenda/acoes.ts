@@ -99,9 +99,20 @@ export function postoAtualDe(dados: Dados, usuarioId: number): Posto | null {
   return null;
 }
 
-export function nomePessoa(dados: Pick<DadosAgenda, 'usuarios'>, id: number | null): string {
+export function nomePessoa(dados: Pick<DadosAgenda, 'usuarios'> & Partial<Pick<DadosAgenda, 'usuariosInativos'>>, id: number | null): string {
   if (id == null) return 'Sem responsável';
-  return dados.usuarios.find((u) => u.id === id)?.nome ?? `Usuário ${id}`;
+  return dados.usuarios.find((u) => u.id === id)?.nome
+    ?? dados.usuariosInativos?.find((u) => u.id === id)?.nome
+    ?? `Usuário ${id}`;
+}
+
+/**
+ * Pessoa que não está entre os usuários ativos (desativada no sistema): texto explicando como
+ * resolver, no lugar da escolha de posto em A conferir. null = pessoa ativa (ou sem responsável).
+ */
+export function pessoaDesativadaTxt(dados: Pick<DadosAgenda, 'usuarios'> & Partial<Pick<DadosAgenda, 'usuariosInativos'>>, id: number | null): string | null {
+  if (id == null || dados.usuarios.some((u) => u.id === id)) return null;
+  return `${nomePessoa(dados, id)} está desativado no sistema — reative em Cadastros → Usuários para ligar a um posto.`;
 }
 
 /** Postos na ordem da agenda: Montagem, Customização, Flexível; dentro do setor, pela ordem. */
@@ -170,6 +181,12 @@ export function avisosDeTroca(dados: Dados, postoId: number, novaLista: number[]
 /** Tipos que o "+ Novo posto" oferece (o Sem Mont./Custom. é automático, não se cria pela tela). */
 export const TIPOS_NOVO_POSTO: TipoPosto[] = ['fixo', 'bancada'];
 
+/**
+ * Tipos que um posto novo do setor aceita: o Flexível só aceita Bancada (a grade só tem coluna de
+ * posto fixo em Montagem e Customização — um fixo no Flexível sumiria da agenda).
+ */
+export const tiposDoSetor = (setor: string): TipoPosto[] => (setor === 'F' ? ['bancada'] : TIPOS_NOVO_POSTO);
+
 export interface FormPosto { nome: string; setor: string; tipo: string }
 
 /** Valida o "+ Novo posto". A ordem vem depois do último posto do setor. */
@@ -180,6 +197,9 @@ export function validarNovoPosto(f: FormPosto, postos: Posto[]): { envio: Omit<P
   else if (nome.length > NOME_POSTO_MAX) erros.nome = `Nome com no máximo ${NOME_POSTO_MAX} caracteres`;
   if (!(f.setor in SETOR_TXT)) erros.setor = 'Escolha o setor';
   if (!(TIPOS_NOVO_POSTO as string[]).includes(f.tipo)) erros.tipo = 'Escolha o tipo';
+  else if (f.setor in SETOR_TXT && !(tiposDoSetor(f.setor) as string[]).includes(f.tipo)) {
+    erros.tipo = 'Posto do setor Flexível não pode ser fixo — escolha Bancada';
+  }
   if (Object.keys(erros).length) return { envio: null, erros };
   const setor = f.setor as Setor;
   const ordens = postos.filter((p) => p.setor === setor).map((p) => p.ordem);

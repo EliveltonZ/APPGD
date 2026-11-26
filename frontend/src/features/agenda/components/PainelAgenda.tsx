@@ -18,6 +18,8 @@ interface Props {
   onIrHoje: () => void;
   /** Grava a margem; devolve false se não gravou (o campo volta ao valor salvo). */
   onSalvarMargem: (dias: number) => Promise<boolean>;
+  /** Blocos em posto sem coluna na grade: entram na contagem de A conferir. */
+  foraDaGrade?: number;
   ref?: Ref<PainelHandle>;
 }
 
@@ -27,7 +29,7 @@ const ESCONDER_MS = 350;
 // Painel entre o cabeçalho e a agenda (porta #mid/#painel, renderBar e renderTrays do protótipo):
 // legenda, avisos Sem estimativa | A conferir, Reorganizar, margem de segurança, Ir para hoje e
 // contador de blocos que passam do prazo. Fixo ou solto (aparece ao passar o mouse no 📌).
-export function PainelAgenda({ agenda, margem, podeEditar, fixado, onAbrirLista, onIrHoje, onSalvarMargem, ref }: Props) {
+export function PainelAgenda({ agenda, margem, podeEditar, fixado, onAbrirLista, onIrHoje, onSalvarMargem, foraDaGrade = 0, ref }: Props) {
   const [peek, setPeek] = useState(false);
   const [salvandoMargem, setSalvandoMargem] = useState(false); // campo travado: um PUT por vez
   const meio = useRef<HTMLDivElement>(null);
@@ -87,7 +89,7 @@ export function PainelAgenda({ agenda, margem, podeEditar, fixado, onAbrirLista,
   }, []);
 
   const nSem = agenda.semEstimativa.length;
-  const nConferir = agenda.aConferir.length + agenda.semPosto.length;
+  const nConferir = agenda.aConferir.length + agenda.semPosto.length + foraDaGrade;
   const late = passamTxt(agenda.passamDoPrazo);
 
   return (

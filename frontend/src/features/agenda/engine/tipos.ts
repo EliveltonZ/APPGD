@@ -74,5 +74,7 @@ export interface DadosAgenda {
   postos: Posto[];
   postoUsuario: PostoUsuario[];
   usuarios: UsuarioAgenda[];
+  /** Usuários desativados que aparecem como responsáveis (só o nome, para A conferir). */
+  usuariosInativos?: UsuarioAgenda[];
   config: { margemDias: number };
 }

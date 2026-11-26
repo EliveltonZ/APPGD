@@ -8,11 +8,12 @@ import { definirPessoasDoPosto } from "../../../services/agenda";
 import { postoTxt } from "../detalhe";
 import {
   aceitaPessoas, avisosDeTroca, chaveConferir, clienteAmbiente, lerErroApi, listaAoColocar, mensagemConferir, mensagemSemPosto,
-  nomePessoa, postosOrdenados, quandoTxt,
+  nomePessoa, pessoaDesativadaTxt, postosOrdenados, quandoTxt,
 } from "../acoes";
+import { foraDaGradeTxt } from "../grade";
 import { JanelaAgenda } from "./JanelaAgenda";
 
-type Dados = Pick<DadosAgenda, "postos" | "postoUsuario" | "usuarios">;
+type Dados = Pick<DadosAgenda, "postos" | "postoUsuario" | "usuarios" | "usuariosInativos">;
 
 interface Props {
   agenda: Agenda;
@@ -20,18 +21,20 @@ interface Props {
   podeEditar: boolean;
   onFechar: () => void;
   onSalvo: () => Promise<void>;
+  /** Blocos em posto sem coluna na grade (não desenhados): só o aviso, para nada sumir sem explicação. */
+  foraDaGrade?: number;
 }
 
 // Janela "A conferir" (porta openCfModal do protótipo): inícios de pessoas sem posto — com a
 // escolha do posto ali mesmo — e os demais apontamentos e blocos que ficaram fora da agenda.
-export function ModalAConferir({ agenda, dados, podeEditar, onFechar, onSalvo }: Props) {
+export function ModalAConferir({ agenda, dados, podeEditar, onFechar, onSalvo, foraDaGrade = 0 }: Props) {
   const toast = useToast();
   const [confirmar, setConfirmar] = useState<{ mensagem: string; executar: () => void } | null>(null);
   const [salvando, setSalvando] = useState(false);
 
   const semPosto = agenda.aConferir.filter((i) => i.motivo === "sem-posto");
   const outros = agenda.aConferir.filter((i) => i.motivo !== "sem-posto");
-  const total = agenda.aConferir.length + agenda.semPosto.length;
+  const total = agenda.aConferir.length + agenda.semPosto.length + foraDaGrade;
   const postos = useMemo(() => postosOrdenados(dados.postos).filter(aceitaPessoas), [dados.postos]);
 
   // Depois de "Confirmar posto": quando a agenda nova chegar, confere se o item saiu da lista.
@@ -123,6 +126,12 @@ export function ModalAConferir({ agenda, dados, podeEditar, onFechar, onSalvo }:
           ))}
         </>
       )}
+      {foraDaGrade > 0 && (
+        <>
+          <h3 className="lbl" style={{ margin: "12px 0 6px" }}>Fora da grade ({foraDaGrade})</h3>
+          <div className="cfrow"><p>{foraDaGradeTxt(foraDaGrade)}</p></div>
+        </>
+      )}
       <div className="btns" style={{ marginTop: 12 }}>
         <button type="button" onClick={onFechar}>Fechar</button>
       </div>
@@ -152,6 +161,8 @@ function LinhaSemPosto({ item, agenda, dados, postos, podeEditar, salvando, onLi
   const ped = agenda.pedidos.get(item.oc);
   const nome = nomePessoa(dados, item.usuarioId);
   const usuarioId = item.usuarioId;
+  // Pessoa desativada no sistema: o backend recusaria a ligação — explica como resolver
+  const desativada = pessoaDesativadaTxt(dados, usuarioId);
 
   return (
     <div className="cfrow">
@@ -159,7 +170,8 @@ function LinhaSemPosto({ item, agenda, dados, postos, podeEditar, salvando, onLi
         <b>{nome}</b> iniciou {item.setor === "C" ? "customização" : "montagem"} · O.C. <b>{item.oc}</b>
         {ped && <> · {ped.cliente}{ped.ambiente && <> · {ped.ambiente}</>}</>} em {quandoTxt(item.inicio)}.
       </p>
-      {podeEditar && usuarioId != null && (
+      {desativada && <p className="muted">{desativada}</p>}
+      {podeEditar && usuarioId != null && !desativada && (
         <div className="btns">
           <select
             aria-label="Posto"

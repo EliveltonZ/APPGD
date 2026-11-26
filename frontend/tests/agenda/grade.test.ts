@@ -4,7 +4,7 @@ import type { DadosAgenda, PedidoAgenda, Estimativa, Apontamento, PostoUsuario }
 import { Q, criarCalendario } from '../../src/features/agenda/engine/calendario.ts';
 import { montarAgenda } from '../../src/features/agenda/engine/montar.ts';
 import {
-  diaMes, diaNoTopo, infoDia, larguraBase, limitarZoom, montarColunas, montarDesenhos, montarLinhas,
+  contarForaDaGrade, diaMes, diaNoTopo, foraDaGrade, foraDaGradeTxt, infoDia, larguraBase, limitarZoom, montarColunas, montarDesenhos, montarLinhas,
   trechoDoTexto, trechos, ALTURA_PARADO,
 } from '../../src/features/agenda/grade.ts';
 
@@ -46,7 +46,7 @@ function dados(over: Partial<DadosAgenda> = {}): DadosAgenda {
       passagem(2, M2, '2026-01-01 00:00:00', '2026-06-01 00:00:00'), // passagem fechada: M2 fica vago
     ],
     usuarios: [
-      { id: 1, nome: 'Ana' }, { id: 2, nome: 'Bruno' }, { id: 3, nome: 'Carla' }, { id: 4, nome: 'Zeca' }, { id: 5, nome: 'Davi' },
+      { id: 1, nome: 'Pessoa 1' }, { id: 2, nome: 'Pessoa 2' }, { id: 3, nome: 'Pessoa 3' }, { id: 4, nome: 'Pessoa 4' }, { id: 5, nome: 'Pessoa 5' },
     ],
     config: { margemDias: 0 },
     ...over,
@@ -57,7 +57,7 @@ test('colunas: montagem pela ordem, vago marcado, inativo sem peça escondido', 
   const d = dados();
   const { montagem } = montarColunas(montarAgenda(d), d);
   assert.deepEqual(montagem.map((c) => c.nome), ['M1', 'M2']);
-  assert.equal(montagem[0].pessoa, 'Ana');
+  assert.equal(montagem[0].pessoa, 'Pessoa 1');
   assert.equal(montagem[0].vago, false);
   assert.equal(montagem[1].vago, true);
 });
@@ -66,12 +66,12 @@ test('colunas: customização, depois Bancada (uma subcoluna por pessoa, por nom
   const d = dados();
   const { customizacao } = montarColunas(montarAgenda(d), d);
   assert.deepEqual(customizacao.map((c) => [c.nome, c.pessoa, c.grupo]), [
-    ['C1', 'Carla', 'C'],
-    ['Bancada Livre', 'Davi', 'F'],
-    ['Bancada Livre', 'Zeca', 'F'],
+    ['C1', 'Pessoa 3', 'C'],
+    ['Bancada Livre', 'Pessoa 4', 'F'],
+    ['Bancada Livre', 'Pessoa 5', 'F'],
     ['Sem Mont./Custom.', null, 'F'],
   ]);
-  assert.equal(customizacao[1].chave, `${BANCADA}:5`);
+  assert.equal(customizacao[1].chave, `${BANCADA}:4`);
 });
 
 test('colunas: posto inativo aparece quando tem peça na janela', () => {
@@ -214,4 +214,40 @@ test('medidas: zoom limitado e largura base para 6 postos', () => {
   assert.equal(larguraBase(1200, 7), Math.floor((1200 / 6 - 8) / 4));
   assert.equal(larguraBase(300, 7), 41);
   assert.equal(diaMes('2026-12-25'), '25/12');
+});
+
+test('fora da grade: peça em posto fixo do Flexível (sem coluna) é contada, não some sem aviso', () => {
+  // Posto 7 = "F fixo" cadastrado antes da regra que proíbe; a Pessoa 2 está nele
+  const d = dados({
+    postos: [...dados().postos, { id: 7, nome: 'F fixo', setor: 'F', tipo: 'fixo', ordem: 10, ativo: true }],
+    postoUsuario: [...dados().postoUsuario, passagem(2, 7, '2026-11-01 00:00:00', null)],
+    pedidos: [pedido(40, { montagem: ap('2026-11-24 08:00:00', null, 2) })],
+    estimativas: [est(40, 4)],
+  });
+  const ag = montarAgenda(d);
+  const { montagem, customizacao } = montarColunas(ag, d);
+  const colunas = [...montagem, ...customizacao];
+  assert.ok(!colunas.some((c) => c.postoId === 7), 'posto fixo do Flexível não tem coluna');
+  assert.ok(!montarDesenhos(ag, colunas).some((x) => x.id === '40:M'), 'não é desenhada');
+  assert.deepEqual(foraDaGrade(ag, colunas), ['40:M']);
+  assert.equal(contarForaDaGrade(ag, d), 1);
+  assert.equal(foraDaGradeTxt(1), '1 bloco em posto sem coluna na grade — revise o cadastro de postos (posto fixo só em Montagem ou Customização).');
+  assert.match(foraDaGradeTxt(3), /^3 blocos em posto sem coluna/);
+  assert.equal(foraDaGradeTxt(0), '');
+  // Sem nada fora: zero
+  const d0 = dados();
+  assert.equal(contarForaDaGrade(montarAgenda(d0), d0), 0);
+});
+
+test('colunas: Sem Mont./Custom. aparece mesmo desativado (os lembretes não somem)', () => {
+  const d = dados({
+    postos: dados().postos.map((p) => (p.id === AVULSAS ? { ...p, ativo: false } : p)),
+    pedidos: [pedido(50, { prazo: '2026-11-27' })],
+    estimativas: [est(50, 0, 0, 0)],
+  });
+  const ag = montarAgenda(d);
+  const { montagem, customizacao } = montarColunas(ag, d);
+  const av = customizacao.find((c) => c.tipo === 'avulsas');
+  assert.ok(av, 'coluna do Sem Mont./Custom. continua');
+  assert.ok(montarDesenhos(ag, [...montagem, ...customizacao]).some((x) => x.id === 'av:50'));
 });

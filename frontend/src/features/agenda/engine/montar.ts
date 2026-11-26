@@ -31,6 +31,13 @@ function inicioDaJanela(dados: DadosAgenda, hoje: string): string {
   return inicio < limite ? limite : inicio;
 }
 
+/**
+ * Pedido com as três partes concluídas (montagem, painéis e acabamento com fim apontado).
+ * Parte não iniciada conta como pendente: ainda pode precisar de estimativa.
+ */
+export const jaConcluido = (p: PedidoAgenda): boolean =>
+  p.montagem.fim != null && p.paineis.fim != null && p.acabamento.fim != null;
+
 export function montarAgenda(dados: DadosAgenda): Agenda {
   // "Hoje" vem sempre de dados.agora (hora do servidor)
   const hoje = dados.agora.slice(0, 10);
@@ -49,7 +56,11 @@ export function montarAgenda(dados: DadosAgenda): Agenda {
   for (const ped of dados.pedidos) {
     const e = estPorOc.get(ped.oc);
     if (ped.prazo == null) { semEstimativa.push({ oc: ped.oc, semPrazo: true }); continue; }
-    if (!e || semValor(e)) { semEstimativa.push({ oc: ped.oc, semPrazo: false }); continue; }
+    if (!e || semValor(e)) {
+      // Trabalho já terminado (montagem, painéis e acabamento com fim) não precisa de estimativa
+      if (!jaConcluido(ped)) semEstimativa.push({ oc: ped.oc, semPrazo: false });
+      continue;
+    }
     if ((e.montagem ?? 0) <= 0 && (e.paineis ?? 0) <= 0 && (e.acabamento ?? 0) <= 0) {
       // Prazo em dia parado (fim de semana/feriado) → lembrete no dia útil anterior.
       let dia = cal.diaDe(ped.prazo);

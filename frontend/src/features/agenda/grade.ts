@@ -55,7 +55,8 @@ const porOrdem = (a: Posto, b: Posto) => a.ordem - b.ordem || a.id - b.id;
 /**
  * Colunas dos dois quadros: Montagem (postos fixos de montagem) | Customização (postos fixos de
  * customização) + Flexíveis (Bancada Livre, uma subcoluna por pessoa, e Sem Mont./Custom.).
- * Posto inativo só aparece se tiver peça na janela.
+ * Posto inativo só aparece se tiver peça na janela — menos o Sem Mont./Custom., que aparece sempre
+ * (é onde ficam os lembretes; o cadastro não deixa desativá-lo, mas a grade não depende disso).
  */
 export function montarColunas(
   agenda: Pick<Agenda, 'pecas'>,
@@ -79,7 +80,7 @@ export function montarColunas(
     s.add(p.usuarioId);
     comPeca.set(p.postoId, s);
   }
-  const visivel = (p: Posto) => p.ativo || comPeca.has(p.id);
+  const visivel = (p: Posto) => p.ativo || comPeca.has(p.id) || p.tipo === 'avulsas';
 
   const fixa = (p: Posto, grupo: Grupo): Coluna => {
     const l = [...(abertas.get(p.id) ?? [])].sort((a, b) => (a.desde < b.desde ? 1 : a.desde > b.desde ? -1 : 0));
@@ -235,11 +236,50 @@ export interface Desenho {
 
 const COR_FILA: Record<EstadoFila, Cor> = { agenda: 'agenda', producao: 'prod', pronto: 'pronto' };
 
+// Coluna onde a peça (iniciada) ou o bloco da fila deve ser desenhado
+const tipoDosPostos = (colunas: Coluna[]) => new Map(colunas.map((c) => [c.postoId, c.tipo]));
+const colunaDaPeca = (p: Agenda['pecas'][number], tipos: Map<number, TipoPosto>) =>
+  chaveColuna(p.postoId, tipos.get(p.postoId) ?? 'fixo', p.usuarioId);
+const colunaDaFila = (b: Agenda['fila'][number], tipos: Map<number, TipoPosto>) =>
+  b.postoId == null ? null : chaveColuna(b.postoId, tipos.get(b.postoId) ?? 'fixo', null);
+
+/**
+ * Peças e blocos da fila que caíram num posto sem coluna na grade (ex.: posto fixo do setor
+ * Flexível cadastrado antes da regra que proíbe isso). Não são desenhados — a tela conta e
+ * mostra em A conferir, para nada sumir sem aviso.
+ */
+export function foraDaGrade(agenda: Pick<Agenda, 'pecas' | 'fila'>, colunas: Coluna[]): string[] {
+  const existe = new Set(colunas.map((c) => c.chave));
+  const tipos = tipoDosPostos(colunas);
+  const ids: string[] = [];
+  for (const p of agenda.pecas) if (p.slots.length && !existe.has(colunaDaPeca(p, tipos))) ids.push(p.id);
+  for (const b of agenda.fila) {
+    const c = colunaDaFila(b, tipos);
+    if (b.slots.length && c != null && !existe.has(c)) ids.push(b.id);
+  }
+  return ids;
+}
+
+/** Quantos blocos ficaram sem coluna (montarColunas + foraDaGrade), para a contagem de A conferir. */
+export function contarForaDaGrade(
+  agenda: Pick<Agenda, 'pecas' | 'fila'>,
+  dados: Pick<DadosAgenda, 'postos' | 'postoUsuario' | 'usuarios'>,
+): number {
+  const { montagem, customizacao } = montarColunas(agenda, dados);
+  return foraDaGrade(agenda, [...montagem, ...customizacao]).length;
+}
+
+/** Texto do aviso em A conferir ("" quando zero). */
+export function foraDaGradeTxt(n: number): string {
+  if (n <= 0) return '';
+  return `${n} bloco${n > 1 ? 's' : ''} em posto sem coluna na grade — revise o cadastro de postos (posto fixo só em Montagem ou Customização).`;
+}
+
 /** Todos os blocos da grade (peças, fila e lembretes), já com a coluna e o texto. */
 export function montarDesenhos(agenda: Agenda, colunas: Coluna[]): Desenho[] {
   const existe = new Set(colunas.map((c) => c.chave));
   const grupoDe = new Map(colunas.map((c) => [c.chave, c.grupo]));
-  const tipoDoPosto = new Map(colunas.map((c) => [c.postoId, c.tipo]));
+  const tipoDoPosto = tipoDosPostos(colunas);
 
   // Par: a mesma O.C. tem bloco desenhado no outro setor
   const setores = new Set<string>();
@@ -281,8 +321,8 @@ export function montarDesenhos(agenda: Agenda, colunas: Coluna[]): Desenho[] {
   // Peças iniciadas / concluídas (fixas onde os apontamentos dizem)
   for (const p of agenda.pecas) {
     if (!p.slots.length) continue; // agrupada em outra peça: vira o "+N"
-    const coluna = chaveColuna(p.postoId, tipoDoPosto.get(p.postoId) ?? 'fixo', p.usuarioId);
-    if (!existe.has(coluna)) continue;
+    const coluna = colunaDaPeca(p, tipoDoPosto);
+    if (!existe.has(coluna)) continue; // sem coluna: contado em foraDaGrade e mostrado em A conferir
     const cor: Cor = p.estado === 'concluido' ? 'conc' : p.estado === 'pausa' ? 'int' : 'and';
     const etiquetas: string[] = [];
     // Só a customização dividida (id "<O.C.>:C:<parte>") ganha a etiqueta da parte
@@ -298,9 +338,9 @@ export function montarDesenhos(agenda: Agenda, colunas: Coluna[]): Desenho[] {
 
   // Fila (não iniciados)
   for (const b of agenda.fila) {
-    if (!b.slots.length || b.postoId == null) continue;
-    const coluna = chaveColuna(b.postoId, tipoDoPosto.get(b.postoId) ?? 'fixo', null);
-    if (!existe.has(coluna)) continue;
+    const coluna = colunaDaFila(b, tipoDoPosto);
+    if (!b.slots.length || coluna == null) continue;
+    if (!existe.has(coluna)) continue; // sem coluna: contado em foraDaGrade e mostrado em A conferir
     out.push({ id: b.id, tipo: 'fila', coluna, slots: b.slots, cor: COR_FILA[b.estado], atrasado: b.passaDoPrazo, fila: true, texto: texto(b.oc, b.setor, coluna, {}) });
   }
 

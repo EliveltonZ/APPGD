@@ -4,8 +4,8 @@ import { ConfirmModal } from "../../../components/ConfirmModal";
 import { useToast } from "../../../context/ToastContext";
 import { atualizarPosto, criarPosto, definirPessoasDoPosto } from "../../../services/agenda";
 import {
-  NOME_POSTO_MAX, SETOR_TXT, TIPOS_NOVO_POSTO, TIPO_TXT, avisosDeTroca, candidatosDoPosto, lerErroApi, listaAoColocar, nomePessoa,
-  pessoasDoPosto, postosOrdenados, validarNovoPosto,
+  NOME_POSTO_MAX, SETOR_TXT, TIPO_TXT, avisosDeTroca, candidatosDoPosto, lerErroApi, listaAoColocar, nomePessoa,
+  pessoasDoPosto, postosOrdenados, tiposDoSetor, validarNovoPosto,
 } from "../acoes";
 import type { FormPosto } from "../acoes";
 import { JanelaAgenda } from "./JanelaAgenda";
@@ -148,7 +148,8 @@ export function ModalPostos({ dados, podeEditar, onFechar, onSalvo }: Props) {
               <td>
                 <b>{p.nome}</b>
                 {!p.ativo && <span className="muted"> (desativado)</span>}
-                {podeEditar && (
+                {/* O Sem Mont./Custom. não se desativa: é onde aparecem os lembretes (o backend também recusa) */}
+                {podeEditar && !(p.tipo === "avulsas" && p.ativo) && (
                   <><br /><button type="button" className="mini" disabled={salvando} onClick={() => alternarAtivo(p)}>{p.ativo ? "desativar" : "reativar"}</button></>
                 )}
               </td>
@@ -207,7 +208,15 @@ export function ModalPostos({ dados, podeEditar, onFechar, onSalvo }: Props) {
             </label>
             <label>
               Setor
-              <select value={novo.setor} onChange={(e) => setNovo({ ...novo, setor: e.target.value })}>
+              <select
+                value={novo.setor}
+                onChange={(e) => {
+                  // Setor Flexível só aceita Bancada: troca o tipo se o escolhido não vale para o setor
+                  const setor = e.target.value;
+                  const tipos = tiposDoSetor(setor);
+                  setNovo({ ...novo, setor, tipo: (tipos as string[]).includes(novo.tipo) ? novo.tipo : tipos[0] });
+                }}
+              >
                 {Object.entries(SETOR_TXT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
               {errosNovo.setor && <span className="erro">{errosNovo.setor}</span>}
@@ -215,7 +224,7 @@ export function ModalPostos({ dados, podeEditar, onFechar, onSalvo }: Props) {
             <label>
               Tipo
               <select value={novo.tipo} onChange={(e) => setNovo({ ...novo, tipo: e.target.value })}>
-                {TIPOS_NOVO_POSTO.map((k) => <option key={k} value={k}>{TIPO_TXT[k]}</option>)}
+                {tiposDoSetor(novo.setor).map((k) => <option key={k} value={k}>{TIPO_TXT[k]}</option>)}
               </select>
               {errosNovo.tipo && <span className="erro">{errosNovo.tipo}</span>}
             </label>

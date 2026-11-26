@@ -6,7 +6,7 @@ import {
   acharItem, detalheDe, dicaDe, dias, durTxt, fmtData, fmtHorario, fmtSlot, lembretesDoDia, lerId, paresDe, postoTxt, servicos,
 } from '../../src/features/agenda/detalhe.ts';
 
-// Postos: 1 = M1 (Ana), 2 = M2 (vago), 3 = C1 (Carla), 4 = Bancada (Davi e Zeca), 5 = Sem Mont./Custom.
+// Postos: 1 = M1 (Pessoa 1), 2 = M2 (vago), 3 = C1 (Pessoa 3), 4 = Bancada (Pessoa 5 e Pessoa 4), 5 = Sem Mont./Custom.
 const M1 = 1, M2 = 2, C1 = 3, BANCADA = 4, AVULSAS = 5;
 
 const vazio = (): Apontamento => ({ inicio: null, fim: null, resp: null });
@@ -39,7 +39,7 @@ function dados(over: Partial<DadosAgenda> = {}): DadosAgenda {
       { id: BANCADA, nome: 'Bancada Livre', setor: 'F', tipo: 'bancada', ordem: 8, ativo: true },
     ],
     postoUsuario: [passagem(1, M1), passagem(3, C1), passagem(5, BANCADA), passagem(4, BANCADA)],
-    usuarios: [{ id: 1, nome: 'Ana' }, { id: 3, nome: 'Carla' }, { id: 4, nome: 'Zeca' }, { id: 5, nome: 'Davi' }],
+    usuarios: [{ id: 1, nome: 'Pessoa 1' }, { id: 3, nome: 'Pessoa 3' }, { id: 4, nome: 'Pessoa 4' }, { id: 5, nome: 'Pessoa 5' }],
     config: { margemDias: 0 },
     ...over,
   };
@@ -109,8 +109,8 @@ test('detalhes da peça: quem apontou pelo nome, posto, início apontado, estima
   assert.equal(det.vendedor, 'Vendedor Teste');
   assert.equal(det.numproj, '2/3');
   const v = Object.fromEntries(det.linhas.map((l) => [l.rotulo, l.valor]));
-  assert.equal(v['Apontado por'], 'Ana');
-  assert.equal(v['Posto'], 'M1 (Ana)');
+  assert.equal(v['Apontado por'], 'Pessoa 1');
+  assert.equal(v['Posto'], 'M1 (Pessoa 1)');
   assert.equal(v['Início'], 'qua 25/11 às 08:00');
   assert.equal(v['Estimativa'], '1 dia');
   assert.equal(v['Lote'], '7');
@@ -118,7 +118,7 @@ test('detalhes da peça: quem apontou pelo nome, posto, início apontado, estima
   assert.deepEqual(det.chips[0], { texto: 'Em andamento', cls: 'st-and' });
   assert.equal(det.par?.id, '10:C');
   assert.equal(det.par?.titulo, 'Customização deste ambiente');
-  assert.match(det.par?.onde ?? '', /^C1 \(Carla\) · /);
+  assert.match(det.par?.onde ?? '', /^C1 \(Pessoa 3\) · /);
   assert.equal(det.estourou, null);
 });
 
@@ -139,13 +139,13 @@ test('detalhes do bloco da fila: posto, início e término previstos', () => {
   assert.ok(det);
   assert.equal(det.tipo, 'fila');
   const v = Object.fromEntries(det.linhas.map((l) => [l.rotulo, l.valor]));
-  assert.equal(v['Posto'], 'M1 (Ana)');
+  assert.equal(v['Posto'], 'M1 (Pessoa 1)');
   assert.match(v['Início'], /^previsto /);
   assert.equal(v['Estimativa'], '2 dias');
   assert.ok(det.chips.some((c) => c.texto === 'Passa do prazo'));
   assert.equal(det.alertaPrazo, 'Termina depois do prazo (qua 25/11).');
   assert.equal(postoTxt(d, M2), 'M2 (vago)');
-  assert.equal(postoTxt(d, BANCADA, 5), 'Bancada Livre (Davi)');
+  assert.equal(postoTxt(d, BANCADA, 5), 'Bancada Livre (Pessoa 5)');
 });
 
 test('detalhes: serviços curtos agrupados aparecem no bloco que os recebeu', () => {
@@ -160,7 +160,7 @@ test('detalhes: serviços curtos agrupados aparecem no bloco que os recebeu', ()
   });
   const ag = montarAgenda(d);
   const det = detalheDe(ag, d, '31:M');
-  assert.deepEqual(det?.agrupadas, [{ oc: 30, quem: 'Ana', inicio: 'sáb 21/11 às 09:00', fim: 'sáb 21/11 às 10:00' }]);
+  assert.deepEqual(det?.agrupadas, [{ oc: 30, quem: 'Pessoa 1', inicio: 'sáb 21/11 às 09:00', fim: 'sáb 21/11 às 10:00' }]);
   assert.equal(det?.pausa, true);
 });
 
