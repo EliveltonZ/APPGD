@@ -140,9 +140,9 @@ function montarResposta({ projetos, producao, estimativas, postos, postoUsuario,
   const pedidos = (projetos || []).map((p) => {
     const prod = prodPorOc.get(Number(p.ordemdecompra));
     return {
-      oc: p.ordemdecompra,
+      oc: Number(p.ordemdecompra), // BIGINT chega como texto; ids da O.C. cabem em número
       cliente: p.tblCliente?.name ?? p.cliente ?? '',
-      contrato: p.contrato,
+      contrato: vazio(p.contrato) ? null : Number(p.contrato),
       numproj: p.numproj,
       ambiente: p.ambiente,
       vendedor: p.vendedor,
@@ -166,7 +166,7 @@ function montarResposta({ projetos, producao, estimativas, postos, postoUsuario,
     agora: fmtDate(agora),
     pedidos,
     estimativas: (estimativas || []).map((e) => ({
-      oc: e.ordemdecompra, montagem: e.montagem ?? null, paineis: e.paineis ?? null, acabamento: e.acabamento ?? null,
+      oc: Number(e.ordemdecompra), montagem: e.montagem ?? null, paineis: e.paineis ?? null, acabamento: e.acabamento ?? null,
     })),
     postos: (postos || []).map((p) => ({ id: p.id, nome: p.nome, setor: p.setor, tipo: p.tipo, ordem: p.ordem, ativo: p.ativo })),
     postoUsuario: (postoUsuario || []).map((r) => ({

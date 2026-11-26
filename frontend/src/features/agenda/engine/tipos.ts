@@ -15,10 +15,10 @@ export interface Apontamento {
 }
 
 export interface PedidoAgenda {
-  /** O.C. — o banco devolve BIGINT, que pode chegar como texto. */
-  oc: number | string;
+  /** O.C. — o backend converte o BIGINT para número. */
+  oc: number;
   cliente: string;
-  contrato: number | string | null;
+  contrato: number | null;
   numproj: string | null;
   ambiente: string | null;
   vendedor: string | null;
@@ -39,7 +39,7 @@ export interface PedidoAgenda {
 
 /** Estimativa por ambiente, em quartos de dia. */
 export interface Estimativa {
-  oc: number | string;
+  oc: number;
   montagem: number | null;
   paineis: number | null;
   acabamento: number | null;

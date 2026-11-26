@@ -76,7 +76,9 @@ export function quartosPassados(horario: string): number {
 export function avancarUteis(cal: Calendario, slot: number, n: number, livre?: (s: number) => boolean): number {
   let c = 0;
   let s = slot;
+  const limite = 400 * Q * 2; // trava de segurança contra laço infinito
   while (c < n) {
+    if (s - slot > limite) throw new Error('avancarUteis: horizonte excedido');
     if (cal.util(Math.floor(s / Q)) && (!livre || livre(s))) c++;
     s++;
   }

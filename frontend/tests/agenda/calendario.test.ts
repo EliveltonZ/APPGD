@@ -70,3 +70,8 @@ test('avancarUteis pula dias parados', () => {
   assert.equal(avancarUteis(cal, ini, 2), cal.diaDe('2026-11-23') * Q + 1);
   assert.equal(avancarUteis(cal, 0, 3), 3);
 });
+
+test('avancarUteis lança erro se nunca achar quarto livre', () => {
+  const cal = criarCalendario('2026-11-16', 30);
+  assert.throws(() => avancarUteis(cal, 0, 1, () => false), /horizonte excedido/);
+});

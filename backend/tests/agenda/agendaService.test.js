@@ -81,6 +81,18 @@ test('montarResposta junta projeto, produção e estimativa por O.C., com client
   assert.equal(r.agora, '2026-11-25 12:00:00');
 });
 
+test('montarResposta converte O.C. e contrato (BIGINT em texto) para número', () => {
+  const r = s.montarResposta({
+    projetos: [{ ordemdecompra: '10', cliente: 'X', contrato: '5' }, { ordemdecompra: '11', cliente: 'Y', contrato: null }],
+    producao: [], estimativas: [{ ordemdecompra: '10', montagem: 1 }],
+    postos: [], postoUsuario: [], usuarios: [], config: [], agora: new Date('2026-11-25T15:00:00Z'),
+  });
+  assert.strictEqual(r.pedidos[0].oc, 10);
+  assert.strictEqual(r.pedidos[0].contrato, 5);
+  assert.strictEqual(r.pedidos[1].contrato, null);
+  assert.strictEqual(r.estimativas[0].oc, 10);
+});
+
 test('endurecimento: criadoEm ausente é tratado como antigo (fecha, nunca apaga)', () => {
   for (const criadoEm of [null, undefined]) {
     const abertas = [{ id: 60, usuarioId: 7, postoId: 1, desde: null, criadoEm }];
