@@ -4,7 +4,6 @@ const {
   sequelize, Projetos, Clientes, Producao, Usuario,
   AgendaPostos, AgendaPostoUsuario, AgendaEstimativa, AgendaConfig,
 } = require('../client/db');
-const { planejarPessoasDoPosto } = require('../services/agendaService');
 const ValidationError = require('../validation/ValidationError');
 const { parseNaiveBR } = require('../utils/dateBR');
 
@@ -98,12 +97,14 @@ async function criarPosto(dados) {
   return r.get({ plain: true });
 }
 
-// Devolve o posto atualizado, ou null se não existir
-async function atualizarPosto(id, dados) {
+// Devolve o posto atualizado, ou null se não existir. conferir(atual): regra do service sobre a
+// mudança (pode lançar ValidationError), chamada com o posto como está no banco, dentro da trava.
+async function atualizarPosto(id, dados, conferir = () => {}) {
   return sequelize.transaction(async (transaction) => {
     await travarPostos(transaction);
     const r = await AgendaPostos.findByPk(id, { transaction });
     if (!r) return null;
+    conferir(r.get({ plain: true }));
     // Mudar o tipo não pode deixar o posto com pessoas demais para o novo tipo
     if (dados.tipo !== r.tipo && (dados.tipo === 'fixo' || dados.tipo === 'avulsas')) {
       const abertas = await AgendaPostoUsuario.count({ where: { postoId: id, ate: null }, transaction });
@@ -119,80 +120,97 @@ async function atualizarPosto(id, dados) {
   });
 }
 
-// Troca as pessoas de um posto, preservando o histórico (nunca apaga passagem encerrada).
-// desdeInicio (opcional, de A conferir): a nova ligação da pessoa começa no início apontado.
-async function definirPessoasDoPosto(postoId, usuarioIds, agora, desdeInicio = null) {
-  await sequelize.transaction(async (transaction) => {
+// Troca das pessoas de um posto, em três passos dentro da mesma transação travada
+// (quem decide o que apagar/fechar/criar é o service; aqui só se lê e grava):
+//   comTravaDosPostos(fn) → lerContextoDasPessoas(...) → [service planeja] → aplicarPlanoDasPessoas(...)
+function comTravaDosPostos(fn) {
+  return sequelize.transaction(async (transaction) => {
     await travarPostos(transaction);
-
-    // usuario_id não tem chave estrangeira: confere se todos existem e estão ativos
-    if (usuarioIds.length) {
-      const validos = await Usuario.count({ where: { id: { [Op.in]: usuarioIds }, ativo: true }, transaction });
-      if (validos !== usuarioIds.length) throw new ValidationError({ usuarioIds: 'Pessoa inválida ou inativa' });
-    }
-
-    // Ligações abertas deste posto e das pessoas informadas (que podem estar em outro posto)
-    const abertas = (await AgendaPostoUsuario.findAll({
-      where: {
-        ate: null,
-        [Op.or]: [{ postoId }, ...(usuarioIds.length ? [{ usuarioId: { [Op.in]: usuarioIds } }] : [])],
-      },
-      transaction,
-    })).map((r) => r.get({ plain: true }));
-
-    // Quem já teve alguma ligação (aberta ou encerrada)
-    const comHistorico = new Set();
-    if (usuarioIds.length) {
-      const todas = await AgendaPostoUsuario.findAll({
-        attributes: ['usuarioId'],
-        where: { usuarioId: { [Op.in]: usuarioIds } },
-        transaction,
-      });
-      todas.forEach((r) => comHistorico.add(r.usuarioId));
-    }
-
-    // Para o desdeInicio: última saída de posto da pessoa (o novo "desde" não pode ser antes dela) e o nome
-    let ultimoAte = null;
-    let nomeDesde = null;
-    let posto = null;
-    const nomes = new Map();
-    if (desdeInicio) {
-      ultimoAte = await AgendaPostoUsuario.max('ate', {
-        where: { usuarioId: desdeInicio.usuarioId, ate: { [Op.ne]: null } },
-        transaction,
-      });
-      const u = await Usuario.findByPk(desdeInicio.usuarioId, { attributes: ['login'], transaction });
-      nomeDesde = u ? u.login : null;
-      // Tipo e nome do posto e nomes de quem está nele (para recusar sobreposição em posto fixo)
-      const p = await AgendaPostos.findByPk(postoId, { attributes: ['nome', 'tipo'], transaction });
-      posto = p ? { nome: p.nome, tipo: p.tipo } : null;
-      const ocupantes = [...new Set(abertas.filter((l) => Number(l.postoId) === Number(postoId)).map((l) => Number(l.usuarioId)))];
-      if (ocupantes.length) {
-        const us = await Usuario.findAll({ attributes: ['id', 'login'], where: { id: { [Op.in]: ocupantes } }, transaction });
-        us.forEach((x) => nomes.set(Number(x.id), x.login));
-      }
-    }
-
-    const { apagar, fechar, criar } = planejarPessoasDoPosto({
-      postoId, usuarioIds, abertas, comHistorico, agora,
-      desdeInicio, ultimoAte: paraData(ultimoAte), nomeDesde, posto, nomes,
-    });
-
-    // Primeiro apaga/fecha, depois cria — senão o índice de "uma ligação aberta por pessoa" reclama
-    if (apagar.length) {
-      // trava extra: só apaga ligação ainda aberta
-      await AgendaPostoUsuario.destroy({ where: { id: { [Op.in]: apagar }, ate: null }, transaction });
-    }
-    for (const f of fechar) {
-      await AgendaPostoUsuario.update({ ate: f.ate }, { where: { id: f.id, ate: null }, transaction });
-    }
-    for (const c of criar) {
-      await AgendaPostoUsuario.create({
-        usuarioId: c.usuarioId, postoId: c.postoId, desde: c.desde, ate: null, criadoEm: agora,
-      }, { transaction });
-    }
+    return fn(transaction);
   });
-  return listarPostoUsuario();
+}
+
+// Tudo o que o planejamento precisa saber do banco. desdeInicio (opcional, de A conferir):
+// a nova ligação da pessoa começa no início apontado.
+async function lerContextoDasPessoas(postoId, usuarioIds, desdeInicio, transaction) {
+  // usuario_id não tem chave estrangeira: traz as pessoas pedidas para conferir se existem e estão ativas
+  const usuarios = usuarioIds.length
+    ? (await Usuario.findAll({ attributes: ['id', 'login', 'ativo'], where: { id: { [Op.in]: usuarioIds } }, transaction }))
+      .map((r) => r.get({ plain: true }))
+    : [];
+
+  // Ligações abertas deste posto e das pessoas informadas (que podem estar em outro posto)
+  const abertas = (await AgendaPostoUsuario.findAll({
+    where: {
+      ate: null,
+      [Op.or]: [{ postoId }, ...(usuarioIds.length ? [{ usuarioId: { [Op.in]: usuarioIds } }] : [])],
+    },
+    transaction,
+  })).map((r) => r.get({ plain: true }));
+
+  // Quem já teve alguma ligação (aberta ou encerrada)
+  const comHistorico = new Set();
+  if (usuarioIds.length) {
+    const todas = await AgendaPostoUsuario.findAll({
+      attributes: ['usuarioId'],
+      where: { usuarioId: { [Op.in]: usuarioIds } },
+      transaction,
+    });
+    todas.forEach((r) => comHistorico.add(r.usuarioId));
+  }
+
+  // Para o desdeInicio: última saída de posto da pessoa (o novo "desde" não pode ser antes dela) e o nome
+  let ultimoAte = null;
+  let nomeDesde = null;
+  let posto = null;
+  let outrasFechadas = [];
+  const nomes = new Map();
+  if (desdeInicio) {
+    ultimoAte = await AgendaPostoUsuario.max('ate', {
+      where: { usuarioId: desdeInicio.usuarioId, ate: { [Op.ne]: null } },
+      transaction,
+    });
+    const u = await Usuario.findByPk(desdeInicio.usuarioId, { attributes: ['login'], transaction });
+    nomeDesde = u ? u.login : null;
+    // Tipo e nome do posto e nomes de quem está ou esteve nele (para recusar sobreposição em posto fixo)
+    const p = await AgendaPostos.findByPk(postoId, { attributes: ['nome', 'tipo'], transaction });
+    posto = p ? { nome: p.nome, tipo: p.tipo } : null;
+    if (posto && posto.tipo === 'fixo') {
+      // Passagens encerradas de outras pessoas neste posto que terminaram depois do início
+      outrasFechadas = (await AgendaPostoUsuario.findAll({
+        attributes: ['usuarioId', 'ate'],
+        where: { postoId, usuarioId: { [Op.ne]: desdeInicio.usuarioId }, ate: { [Op.gt]: desdeInicio.inicio } },
+        transaction,
+      })).map((r) => { const x = r.get({ plain: true }); return { usuarioId: x.usuarioId, ate: paraData(x.ate) }; });
+    }
+    const ocupantes = [...new Set([
+      ...abertas.filter((l) => Number(l.postoId) === Number(postoId)).map((l) => Number(l.usuarioId)),
+      ...outrasFechadas.map((l) => Number(l.usuarioId)),
+    ])];
+    if (ocupantes.length) {
+      const us = await Usuario.findAll({ attributes: ['id', 'login'], where: { id: { [Op.in]: ocupantes } }, transaction });
+      us.forEach((x) => nomes.set(Number(x.id), x.login));
+    }
+  }
+
+  return { usuarios, abertas, comHistorico, ultimoAte: paraData(ultimoAte), nomeDesde, posto, nomes, outrasFechadas };
+}
+
+// Grava o plano do service: primeiro apaga/fecha, depois cria — senão o índice de
+// "uma ligação aberta por pessoa" reclama
+async function aplicarPlanoDasPessoas({ apagar, fechar, criar }, agora, transaction) {
+  if (apagar.length) {
+    // trava extra: só apaga ligação ainda aberta
+    await AgendaPostoUsuario.destroy({ where: { id: { [Op.in]: apagar }, ate: null }, transaction });
+  }
+  for (const f of fechar) {
+    await AgendaPostoUsuario.update({ ate: f.ate }, { where: { id: f.id, ate: null }, transaction });
+  }
+  for (const c of criar) {
+    await AgendaPostoUsuario.create({
+      usuarioId: c.usuarioId, postoId: c.postoId, desde: c.desde, ate: null, criadoEm: agora,
+    }, { transaction });
+  }
 }
 
 // Ligações abertas + encerradas nos últimos 60 dias
@@ -214,6 +232,17 @@ async function buscarPrazoDoPedido(oc) {
   });
   if (!r || r.tipoProjeto !== 'PROJETO') return null;
   return { dataentrega: r.dataentrega };
+}
+
+// Usuários desativados entre os ids informados (só id e login)
+async function listarUsuariosInativos(ids) {
+  if (!ids.length) return [];
+  const rows = await Usuario.findAll({
+    attributes: ['id', 'login'],
+    where: { id: { [Op.in]: ids }, ativo: false },
+    order: [['login', 'ASC']],
+  });
+  return rows.map((r) => r.get({ plain: true }));
 }
 
 // Só id e login — nunca senha ou outros dados do usuário
@@ -239,6 +268,6 @@ async function salvarConfig({ margemDias }) {
 module.exports = {
   listarProjetosDaAgenda, listarEstimativas, salvarEstimativa,
   listarPostos, buscarPosto, criarPosto, atualizarPosto,
-  definirPessoasDoPosto, listarPostoUsuario, buscarPrazoDoPedido,
-  listarUsuariosAtivos, lerConfig, salvarConfig,
+  comTravaDosPostos, lerContextoDasPessoas, aplicarPlanoDasPessoas, listarPostoUsuario, buscarPrazoDoPedido,
+  listarUsuariosAtivos, listarUsuariosInativos, lerConfig, salvarConfig,
 };

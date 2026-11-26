@@ -30,8 +30,10 @@ module.exports = {
         repo.listarUsuariosAtivos(),
         repo.lerConfig(),
       ]);
+      // Responsáveis desativados: só o nome, para A conferir explicar por que não dá para ligar a um posto
+      const inativos = await repo.listarUsuariosInativos(service.respsForaDosAtivos(producao, usuarios));
       res.json(service.montarResposta({
-        projetos, producao, estimativas, postos, postoUsuario, usuarios, config, agora: new Date(),
+        projetos, producao, estimativas, postos, postoUsuario, usuarios, inativos, config, agora: new Date(),
       }));
     } catch (err) { next(err); }
   },
@@ -42,14 +44,14 @@ module.exports = {
       const oc = Number(req.params.oc);
       const pedido = Number.isSafeInteger(oc) && oc > 0 ? await repo.buscarPrazoDoPedido(oc) : null;
       const dados = service.validarEstimativa({ ...req.body, ordemdecompra: req.params.oc }, pedido);
-      res.json(await repo.salvarEstimativa(dados, req.user.sub));
+      res.json(await repo.salvarEstimativa(dados, Number(req.user.sub)));
     } catch (err) { next(err); }
   },
 
   // POST /api/agenda/postos
   async criarPosto(req, res, next) {
     try {
-      const dados = service.validarPosto(req.body);
+      const dados = service.validarPosto(req.body, { novo: true });
       res.status(201).json(await repo.criarPosto(dados));
     } catch (err) { next(err); }
   },
@@ -60,7 +62,7 @@ module.exports = {
       const id = Number(req.params.id);
       if (!Number.isSafeInteger(id)) return naoEncontrado(res, 'Posto não encontrado');
       const dados = service.validarPosto(req.body);
-      const posto = await repo.atualizarPosto(id, dados);
+      const posto = await repo.atualizarPosto(id, dados, (atual) => service.validarMudancaDePosto(atual, dados));
       if (!posto) return naoEncontrado(res, 'Posto não encontrado');
       res.json(posto);
     } catch (err) { next(err); }
@@ -74,7 +76,20 @@ module.exports = {
       if (!posto) return naoEncontrado(res, 'Posto não encontrado');
       const ids = service.validarPessoasDoPosto(posto, (req.body || {}).usuarioIds);
       const desdeInicio = service.validarDesdeInicio((req.body || {}).desdeInicio, ids);
-      const linhas = await repo.definirPessoasDoPosto(id, ids, new Date(), desdeInicio);
+      const agora = new Date();
+      // Tudo numa transação com a trava dos postos: lê o banco, o service planeja, grava o plano.
+      // Preserva o histórico (nunca apaga passagem encerrada).
+      await repo.comTravaDosPostos(async (transaction) => {
+        const ctx = await repo.lerContextoDasPessoas(id, ids, desdeInicio, transaction);
+        service.conferirPessoasAtivas(ids, ctx.usuarios);
+        const plano = service.planejarPessoasDoPosto({
+          postoId: id, usuarioIds: ids, agora, desdeInicio,
+          abertas: ctx.abertas, comHistorico: ctx.comHistorico, ultimoAte: ctx.ultimoAte, nomeDesde: ctx.nomeDesde,
+          posto: ctx.posto, nomes: ctx.nomes, outrasFechadas: ctx.outrasFechadas,
+        });
+        await repo.aplicarPlanoDasPessoas(plano, agora, transaction);
+      });
+      const linhas = await repo.listarPostoUsuario();
       res.json(linhas.map((r) => ({
         usuario: r.usuarioId, posto: r.postoId,
         desde: r.desde ? fmtDate(r.desde) : null,

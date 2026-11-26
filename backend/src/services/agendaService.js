@@ -91,11 +91,24 @@ function planejarPessoasDoPosto(entrada) {
     // início), começar a nova no passado sobreporia o período dela. Bancada aceita várias pessoas.
     const posto = entrada.posto || null;
     if (posto && posto.tipo === 'fixo') {
+      const nomeDe = (id) => (entrada.nomes && entrada.nomes.get(id)) || `Usuário ${id}`;
       const ocupante = abertas.find((l) => l.postoId === postoId && l.usuarioId !== diUsuario);
       if (ocupante) {
-        const quem = (entrada.nomes && entrada.nomes.get(ocupante.usuarioId)) || `Usuário ${ocupante.usuarioId}`;
+        const quem = nomeDe(ocupante.usuarioId);
         throw new ValidationError({
           desdeInicio: `O Posto ${posto.nome} já estava com ${quem} nesse horário — tire ${quem} do posto pelo cadastro antes, ou escolha outro posto`,
+        });
+      }
+      // Passagem já encerrada de outra pessoa neste posto que terminou depois desse início:
+      // começar a nova no passado sobreporia o histórico dela.
+      const fechadas = (entrada.outrasFechadas || [])
+        .map((l) => ({ usuarioId: Number(l.usuarioId), ate: l.ate instanceof Date ? l.ate : null }))
+        .filter((l) => l.usuarioId !== diUsuario && l.ate && l.ate > di.inicio)
+        .sort((a, b) => b.ate - a.ate);
+      if (fechadas.length) {
+        const quem = nomeDe(fechadas[0].usuarioId);
+        throw new ValidationError({
+          desdeInicio: `O Posto ${posto.nome} esteve com ${quem} até ${fmtDate(fechadas[0].ate).slice(0, 16)}, depois desse início — escolha outro posto ou ajuste pelo cadastro de postos`,
         });
       }
     }
@@ -130,7 +143,8 @@ function validarDesdeInicio(v, usuarioIds) {
   return { usuarioId, inicio: parseNaiveBR(v.inicio) };
 }
 
-function validarPosto(body) {
+// opcoes.novo: criação de posto (o Sem Mont./Custom. é único e já vem cadastrado)
+function validarPosto(body, opcoes = {}) {
   const b = body || {};
   const errors = {};
   const nome = typeof b.nome === 'string' ? b.nome.trim() : '';
@@ -138,6 +152,9 @@ function validarPosto(body) {
   else if (nome.length > 60) errors.nome = 'Nome com no máximo 60 caracteres';
   if (!SETORES.includes(b.setor)) errors.setor = 'Setor inválido';
   if (!TIPOS.includes(b.tipo)) errors.tipo = 'Tipo inválido';
+  // A grade só tem coluna de posto fixo em Montagem e Customização: fixo no Flexível sumiria da agenda
+  else if (b.setor === 'F' && b.tipo === 'fixo') errors.tipo = 'Posto do setor Flexível não pode ser fixo — escolha Bancada';
+  else if (opcoes.novo && b.tipo === 'avulsas') errors.tipo = 'O posto Sem Mont./Custom. é automático e único — não se cria outro';
   let ordem = 0;
   if (!vazio(b.ordem)) {
     ordem = paraInteiro(b.ordem);
@@ -162,6 +179,44 @@ function validarPessoasDoPosto(posto, usuarioIds) {
   return ids;
 }
 
+// Mudança num posto já cadastrado (atual = como está no banco). O Sem Mont./Custom. não pode ser
+// desativado nem mudar de tipo: é nele que aparecem os lembretes dos ambientes sem montagem e sem customização.
+function validarMudancaDePosto(atual, dados) {
+  if (!atual || atual.tipo !== 'avulsas') return;
+  if (dados.ativo === false) {
+    throw new ValidationError({ ativo: 'O posto Sem Mont./Custom. não pode ser desativado — é nele que aparecem os ambientes sem montagem e sem customização' });
+  }
+  if (dados.tipo !== 'avulsas') {
+    throw new ValidationError({ tipo: 'O posto Sem Mont./Custom. não pode mudar de tipo' });
+  }
+}
+
+// Confere se todas as pessoas pedidas existem e estão ativas (encontrados = [{ id, login, ativo }]).
+// Pessoa desativada ganha mensagem própria, com o caminho para reativar.
+function conferirPessoasAtivas(usuarioIds, encontrados) {
+  const porId = new Map((encontrados || []).map((u) => [Number(u.id), u]));
+  for (const id of usuarioIds || []) {
+    const u = porId.get(Number(id));
+    if (u && u.ativo === false) {
+      throw new ValidationError({ usuarioIds: `${u.login} está desativado no sistema — reative em Cadastros → Usuários para ligar a um posto` });
+    }
+  }
+  if ((usuarioIds || []).some((id) => !porId.has(Number(id)))) throw new ValidationError({ usuarioIds: 'Pessoa inválida' });
+}
+
+// Responsáveis (> 0) de montagem/painéis/acabamento que não estão na lista de usuários ativos
+function respsForaDosAtivos(producao, ativos) {
+  const ok = new Set((ativos || []).map((u) => Number(u.id)));
+  const ids = new Set();
+  for (const p of producao || []) {
+    for (const e of ['montagem', 'paineis', 'acabamento']) {
+      const r = Number(p[`${e}resp`]);
+      if (r > 0 && Number.isSafeInteger(r) && !ok.has(r)) ids.add(r);
+    }
+  }
+  return [...ids];
+}
+
 function validarConfig(body) {
   const n = paraInteiro((body || {}).margemDias);
   if (Number.isNaN(n) || n < 0 || n > 20) throw new ValidationError({ margemDias: 'Informe de 0 a 20 dias úteis' });
@@ -175,7 +230,8 @@ function apontamento(prod, etapa) {
   return {
     inicio: ini ? fmtDate(ini) : null,
     fim: fim ? fmtDate(fim) : null,
-    resp: p[`${etapa}resp`] ?? null,
+    // Na tblProducao o responsável começa em 0, e o sistema trata 0 como "ninguém"
+    resp: Number(p[`${etapa}resp`]) > 0 ? Number(p[`${etapa}resp`]) : null,
   };
 }
 
@@ -186,7 +242,8 @@ function soData(v) {
   return String(v).slice(0, 10);
 }
 
-function montarResposta({ projetos, producao, estimativas, postos, postoUsuario, usuarios, config, agora }) {
+// inativos: usuários desativados que aparecem como responsáveis (só para mostrar o nome em A conferir)
+function montarResposta({ projetos, producao, estimativas, postos, postoUsuario, usuarios, inativos, config, agora }) {
   const prodPorOc = new Map((producao || []).map((p) => [Number(p.ordemdecompra), p]));
   const pedidos = (projetos || []).map((p) => {
     const prod = prodPorOc.get(Number(p.ordemdecompra));
@@ -226,11 +283,12 @@ function montarResposta({ projetos, producao, estimativas, postos, postoUsuario,
       ate: r.ate ? fmtDate(r.ate) : null,
     })),
     usuarios: (usuarios || []).map((u) => ({ id: u.id, nome: u.login })),
+    usuariosInativos: (inativos || []).map((u) => ({ id: u.id, nome: u.login })),
     config: { margemDias: (Number.isNaN(margemNum) || margemNum < 0 || margemNum > 20) ? MARGEM_PADRAO : margemNum },
   };
 }
 
 module.exports = {
   validarEstimativa, planejarPessoasDoPosto, validarDesdeInicio, validarPosto, validarPessoasDoPosto,
-  validarConfig, montarResposta, apontamento,
+  validarConfig, montarResposta, apontamento, validarMudancaDePosto, conferirPessoasAtivas, respsForaDosAtivos,
 };

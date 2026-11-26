@@ -141,14 +141,14 @@ test('desdeInicio: com histórico e início depois da última saída → desde =
 test('desdeInicio: início antes da última saída de posto (sobrepõe o histórico) → erro', () => {
   assert.throws(() => s.planejarPessoasDoPosto({
     postoId: 2, usuarioIds: [7], abertas: [], comHistorico: new Set([7]), agora,
-    desdeInicio: { usuarioId: 7, inicio }, ultimoAte: new Date('2026-11-21T12:00:00Z'), nomeDesde: 'ana',
-  }), (e) => e.code === 'VALIDACAO' && /^ana esteve em outro posto até 2026-11-21 09:00/.test(e.errors.desdeInicio));
+    desdeInicio: { usuarioId: 7, inicio }, ultimoAte: new Date('2026-11-21T12:00:00Z'), nomeDesde: 'pessoa1',
+  }), (e) => e.code === 'VALIDACAO' && /^pessoa1 esteve em outro posto até 2026-11-21 09:00/.test(e.errors.desdeInicio));
 });
 test('desdeInicio: pessoa com ligação aberta em outro posto → erro (não reescreve o histórico)', () => {
   const abertas = [{ id: 70, usuarioId: 7, postoId: 1, desde: null, criadoEm: ontem }];
   assert.throws(() => s.planejarPessoasDoPosto({
-    postoId: 2, usuarioIds: [7], abertas, comHistorico: new Set([7]), agora, desdeInicio: { usuarioId: 7, inicio }, nomeDesde: 'ana',
-  }), (e) => e.errors.desdeInicio === 'ana já está ligado a outro posto desde antes desse início — ajuste pelo cadastro de postos');
+    postoId: 2, usuarioIds: [7], abertas, comHistorico: new Set([7]), agora, desdeInicio: { usuarioId: 7, inicio }, nomeDesde: 'pessoa1',
+  }), (e) => e.errors.desdeInicio === 'pessoa1 já está ligado a outro posto desde antes desse início — ajuste pelo cadastro de postos');
 });
 test('desdeInicio: sem histórico continua desde sempre (null)', () => {
   const r = s.planejarPessoasDoPosto({
@@ -186,15 +186,15 @@ test('desdeInicio: posto fixo ocupado por outra pessoa (desde antes ou depois do
     const abertas = [{ id: 80, usuarioId: 8, postoId: 2, desde, criadoEm: ontem }];
     assert.throws(() => s.planejarPessoasDoPosto({
       postoId: 2, usuarioIds: [7], abertas, comHistorico: new Set([7, 8]), agora,
-      desdeInicio: { usuarioId: 7, inicio }, posto: { nome: 'M2', tipo: 'fixo' }, nomes: new Map([[8, 'bia']]),
-    }), (e) => e.errors.desdeInicio === 'O Posto M2 já estava com bia nesse horário — tire bia do posto pelo cadastro antes, ou escolha outro posto');
+      desdeInicio: { usuarioId: 7, inicio }, posto: { nome: 'M2', tipo: 'fixo' }, nomes: new Map([[8, 'pessoa2']]),
+    }), (e) => e.errors.desdeInicio === 'O Posto M2 já estava com pessoa2 nesse horário — tire pessoa2 do posto pelo cadastro antes, ou escolha outro posto');
   }
 });
 test('desdeInicio: bancada ocupada aceita (várias pessoas ao mesmo tempo)', () => {
   const abertas = [{ id: 81, usuarioId: 8, postoId: 4, desde: null, criadoEm: ontem }];
   const r = s.planejarPessoasDoPosto({
     postoId: 4, usuarioIds: [8, 7], abertas, comHistorico: new Set([7, 8]), agora,
-    desdeInicio: { usuarioId: 7, inicio }, posto: { nome: 'Bancada Livre', tipo: 'bancada' }, nomes: new Map([[8, 'bia']]),
+    desdeInicio: { usuarioId: 7, inicio }, posto: { nome: 'Bancada Livre', tipo: 'bancada' }, nomes: new Map([[8, 'pessoa2']]),
   });
   assert.deepEqual(r, { apagar: [], fechar: [], criar: [{ usuarioId: 7, postoId: 4, desde: inicio }] });
 });
@@ -204,4 +204,60 @@ test('desdeInicio: posto fixo vago aceita', () => {
     desdeInicio: { usuarioId: 7, inicio }, posto: { nome: 'M2', tipo: 'fixo' },
   });
   assert.deepEqual(r.criar, [{ usuarioId: 7, postoId: 2, desde: inicio }]);
+});
+
+// ── Correções da revisão final ──
+test('posto: setor Flexível não aceita tipo fixo (sumiria da grade); bancada aceita', () => {
+  assert.throws(() => s.validarPosto({ nome: 'F1', setor: 'F', tipo: 'fixo' }), (e) => e.code === 'VALIDACAO' && !!e.errors.tipo);
+  assert.equal(s.validarPosto({ nome: 'F1', setor: 'F', tipo: 'bancada' }).tipo, 'bancada');
+  assert.equal(s.validarPosto({ nome: 'M1', setor: 'M', tipo: 'fixo' }).tipo, 'fixo');
+});
+test('posto: novo posto não pode ser do tipo Sem Mont./Custom.; o cadastrado continua editável', () => {
+  assert.throws(() => s.validarPosto({ nome: 'X', setor: 'F', tipo: 'avulsas' }, { novo: true }), (e) => !!e.errors.tipo);
+  assert.equal(s.validarPosto({ nome: 'Sem Mont./Custom.', setor: 'F', tipo: 'avulsas' }).tipo, 'avulsas');
+});
+test('posto Sem Mont./Custom. não pode ser desativado nem mudar de tipo', () => {
+  const av = { id: 9, tipo: 'avulsas', ativo: true };
+  assert.throws(() => s.validarMudancaDePosto(av, { tipo: 'avulsas', ativo: false }), (e) => e.code === 'VALIDACAO' && !!e.errors.ativo);
+  assert.throws(() => s.validarMudancaDePosto(av, { tipo: 'bancada', ativo: true }), (e) => !!e.errors.tipo);
+  assert.doesNotThrow(() => s.validarMudancaDePosto(av, { tipo: 'avulsas', ativo: true }));
+  // Outros postos podem ser desativados
+  assert.doesNotThrow(() => s.validarMudancaDePosto({ id: 1, tipo: 'fixo', ativo: true }, { tipo: 'fixo', ativo: false }));
+});
+test('apontamento: responsável 0 (padrão da tblProducao) vira "ninguém"', () => {
+  assert.equal(s.apontamento({ montageminicio: new Date('2026-11-25T13:00:00Z'), montagemresp: 0 }, 'montagem').resp, null);
+  assert.equal(s.apontamento({ montagemresp: '0' }, 'montagem').resp, null);
+  assert.equal(s.apontamento({ montagemresp: null }, 'montagem').resp, null);
+  assert.equal(s.apontamento({ montagemresp: 7 }, 'montagem').resp, 7);
+  assert.equal(s.apontamento({ montagemresp: '7' }, 'montagem').resp, 7);
+  assert.equal(s.apontamento(undefined, 'montagem').resp, null);
+});
+test('pessoa desativada: mensagem com o nome e o caminho para reativar', () => {
+  assert.throws(() => s.conferirPessoasAtivas([7], [{ id: 7, login: 'pessoa1', ativo: false }]),
+    (e) => e.errors.usuarioIds === 'pessoa1 está desativado no sistema — reative em Cadastros → Usuários para ligar a um posto');
+  assert.throws(() => s.conferirPessoasAtivas([7, 8], [{ id: 7, login: 'pessoa1', ativo: true }]), (e) => e.errors.usuarioIds === 'Pessoa inválida');
+  assert.doesNotThrow(() => s.conferirPessoasAtivas([7], [{ id: '7', login: 'pessoa1', ativo: true }]));
+  assert.doesNotThrow(() => s.conferirPessoasAtivas([], []));
+});
+test('responsáveis fora dos ativos: ignora 0 e quem está ativo', () => {
+  const prod = [{ montagemresp: 7, paineisresp: 0, acabamentoresp: 9 }, { montagemresp: 9, paineisresp: null, acabamentoresp: 8 }];
+  assert.deepEqual(s.respsForaDosAtivos(prod, [{ id: 8 }]).sort(), [7, 9]);
+  const r = s.montarResposta({ projetos: [], producao: [], estimativas: [], postos: [], postoUsuario: [], usuarios: [],
+    inativos: [{ id: 7, login: 'pessoa1' }], config: [], agora });
+  assert.deepEqual(r.usuariosInativos, [{ id: 7, nome: 'pessoa1' }]);
+});
+test('desdeInicio: posto fixo com passagem encerrada de outra pessoa depois do início → erro', () => {
+  const base = {
+    postoId: 2, usuarioIds: [7], abertas: [], comHistorico: new Set([7, 8]), agora,
+    desdeInicio: { usuarioId: 7, inicio }, posto: { nome: 'M2', tipo: 'fixo' }, nomes: new Map([[8, 'pessoa2']]),
+  };
+  assert.throws(() => s.planejarPessoasDoPosto({ ...base, outrasFechadas: [{ usuarioId: 8, ate: new Date('2026-11-22T12:00:00Z') }] }),
+    (e) => e.errors.desdeInicio === 'O Posto M2 esteve com pessoa2 até 2026-11-22 09:00, depois desse início — escolha outro posto ou ajuste pelo cadastro de postos');
+  // Encerrada antes do início: não sobrepõe, aceita
+  const r = s.planejarPessoasDoPosto({ ...base, outrasFechadas: [{ usuarioId: 8, ate: new Date('2026-11-19T12:00:00Z') }] });
+  assert.deepEqual(r.criar, [{ usuarioId: 7, postoId: 2, desde: inicio }]);
+  // Bancada aceita várias pessoas: não confere
+  const b = s.planejarPessoasDoPosto({ ...base, posto: { nome: 'Bancada', tipo: 'bancada' },
+    outrasFechadas: [{ usuarioId: 8, ate: new Date('2026-11-22T12:00:00Z') }] });
+  assert.deepEqual(b.criar, [{ usuarioId: 7, postoId: 2, desde: inicio }]);
 });
