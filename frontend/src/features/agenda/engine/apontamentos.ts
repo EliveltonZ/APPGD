@@ -56,7 +56,7 @@ export interface ResultadoApontamentos {
   /** Por posto: primeiro slot depois do último bloco iniciado (base da fila). 0 = posto sem peça. */
   fimTravado: Record<number, number>;
   aConferir: ItemConferir[];
-  /** O.C. de ambientes com estimativa toda zerada (Sem Mont./Custom.) que já tiveram o apontamento avulso. */
+  /** O.C. com apontamento avulso (sem responsável, início e fim no mesmo dia) em montagem, painéis ou acabamento. */
   avulsasConcluidas: Set<number>;
 }
 
@@ -115,14 +115,14 @@ export function lerApontamentos(dados: DadosAgenda, cal: Calendario): ResultadoA
     return Math.max(slotDe(cal, fim, 'fim'), ini) + 1;
   };
 
-  const ler = (oc: number, setor: 'M' | 'C', parte: Parte, ap: Apontamento, est: Estimativa | undefined): Leitura | null => {
+  const ler = (oc: number, setor: 'M' | 'C', parte: Parte, ap: Apontamento): Leitura | null => {
     if (ap.inicio == null) return null;
     const inicio = ap.inicio;
     if (ap.resp == null) {
-      // Peça avulsa: ambiente com estimativa toda zerada (Sem Mont./Custom.), sem responsável
-      // e com início e fim no mesmo dia. Fora disso, sem responsável → A conferir.
-      const tudoZerado = !!est && est.montagem === 0 && est.paineis === 0 && est.acabamento === 0;
-      if (tudoZerado && ap.fim != null && data(ap.fim) === data(inicio)) return { tipo: 'avulsa' };
+      // Peça avulsa: sem responsável e com início e fim no mesmo dia — vale com ou sem estimativa
+      // cadastrada (a tabela de estimativas começa vazia e já há registros avulsos reais).
+      // Fora disso, sem responsável → A conferir.
+      if (ap.fim != null && data(ap.fim) === data(inicio)) return { tipo: 'avulsa' };
       return { tipo: 'conferir', item: { oc, setor, parte, usuarioId: null, inicio, motivo: 'sem-responsavel' } };
     }
     const posto = postoDe(ap.resp, inicio);
@@ -135,7 +135,7 @@ export function lerApontamentos(dados: DadosAgenda, cal: Calendario): ResultadoA
     const est = estPorOc.get(ped.oc);
 
     // ── Montagem ──
-    const m = ler(ped.oc, 'M', 'montagem', ped.montagem, est);
+    const m = ler(ped.oc, 'M', 'montagem', ped.montagem);
     if (m?.tipo === 'avulsa') avulsasConcluidas.add(ped.oc);
     else if (m?.tipo === 'conferir') aConferir.push(m.item);
     else if (m?.tipo === 'posto') {
@@ -150,7 +150,7 @@ export function lerApontamentos(dados: DadosAgenda, cal: Calendario): ResultadoA
     // "Começadas" = iniciadas e não avulsas (inclui as que foram para A conferir)
     const comecadas: Leitura[] = [];
     for (const k of partesC) {
-      const l = ler(ped.oc, 'C', k, ped[k], est);
+      const l = ler(ped.oc, 'C', k, ped[k]);
       if (!l) continue;
       if (l.tipo === 'avulsa') { avulsasConcluidas.add(ped.oc); continue; }
       if (l.tipo === 'conferir') aConferir.push(l.item);

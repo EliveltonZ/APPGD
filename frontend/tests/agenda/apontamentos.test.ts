@@ -366,20 +366,42 @@ test('sem responsável com fim em outro dia → A conferir (sem-responsavel), me
   assert.equal(r.avulsasConcluidas.size, 0);
 });
 
-test('sem responsável no mesmo dia, mas ambiente com estimativa → não é avulsa: A conferir', () => {
+test('avulsa vale com ou sem estimativa: sem responsável e mesmo dia → avulsasConcluidas', () => {
   const r = lerApontamentos(dados({
-    pedidos: [pedido(32, { montagem: ap('2026-11-24 10:00:00', '2026-11-24 10:00:00', null) })],
+    pedidos: [
+      pedido(32, { montagem: ap('2026-11-24 10:00:00', '2026-11-24 10:00:00', null) }), // estimativa com valores
+      pedido(45, { paineis: ap('2026-11-24 10:00:00', '2026-11-24 11:00:00', null) }), // sem estimativa cadastrada
+    ],
     estimativas: [est(32, 4)],
   }), cal);
-  assert.equal(r.avulsasConcluidas.has(32), false);
-  assert.deepEqual(r.aConferir.map((i) => [i.oc, i.motivo]), [[32, 'sem-responsavel']]);
+  assert.equal(r.avulsasConcluidas.has(32), true);
+  assert.equal(r.avulsasConcluidas.has(45), true);
+  assert.equal(r.aConferir.length, 0);
+  assert.equal(r.pecas.length, 0);
 });
 
-test('customização: acabamento sem responsável não se junta aos painéis', () => {
+test('customização: acabamento avulso (sem responsável, mesmo dia) não se junta aos painéis', () => {
+  const r = lerApontamentos(dados({
+    pedidos: [pedido(46, {
+      paineis: ap('2026-11-24 07:30:00', '2026-11-24 12:00:00', 3),
+      acabamento: ap('2026-11-24 13:00:00', '2026-11-24 15:00:00', null),
+    })],
+    estimativas: [est(46, null, 2, 2)],
+  }), cal);
+  assert.equal(r.avulsasConcluidas.has(46), true);
+  assert.equal(r.aConferir.length, 0);
+  assert.equal(r.pecas.length, 1);
+  const p = r.pecas[0];
+  assert.deepEqual(p.partes, ['paineis']);
+  assert.equal(p.estado, 'concluido');
+  assert.deepEqual(p.slots, faixa(cal.diaDe('2026-11-24') * Q, cal.diaDe('2026-11-24') * Q + 1));
+});
+
+test('customização: acabamento sem responsável e sem fim não se junta aos painéis → A conferir', () => {
   const r = lerApontamentos(dados({
     pedidos: [pedido(33, {
       paineis: ap('2026-11-24 07:30:00', '2026-11-24 12:00:00', 3),
-      acabamento: ap('2026-11-24 13:00:00', '2026-11-24 15:00:00', null),
+      acabamento: ap('2026-11-24 13:00:00', null, null),
     })],
     estimativas: [est(33, null, 2, 2)],
   }), cal);
