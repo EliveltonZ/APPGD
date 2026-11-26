@@ -5,6 +5,14 @@ const {
   AgendaPostos, AgendaPostoUsuario, AgendaEstimativa, AgendaConfig,
 } = require('../client/db');
 const { planejarPessoasDoPosto } = require('../services/agendaService');
+const ValidationError = require('../validation/ValidationError');
+
+// Trava única de toda a atribuição de pessoas a postos da Agenda: duas pessoas
+// salvando ao mesmo tempo esperam uma pela outra (evita violar o índice de
+// "uma ligação aberta por pessoa"). Valor fixo escolhido para a Agenda.
+const LOCK_POSTOS_AGENDA = 747301;
+const travarPostos = (transaction) =>
+  sequelize.query('SELECT pg_advisory_xact_lock(:k)', { replacements: { k: LOCK_POSTOS_AGENDA }, transaction });
 
 const DIA_MS = 24 * 60 * 60 * 1000;
 
@@ -88,15 +96,36 @@ async function criarPosto(dados) {
 
 // Devolve o posto atualizado, ou null se não existir
 async function atualizarPosto(id, dados) {
-  const r = await AgendaPostos.findByPk(id);
-  if (!r) return null;
-  await r.update(dados);
-  return r.get({ plain: true });
+  return sequelize.transaction(async (transaction) => {
+    await travarPostos(transaction);
+    const r = await AgendaPostos.findByPk(id, { transaction });
+    if (!r) return null;
+    // Mudar o tipo não pode deixar o posto com pessoas demais para o novo tipo
+    if (dados.tipo !== r.tipo && (dados.tipo === 'fixo' || dados.tipo === 'avulsas')) {
+      const abertas = await AgendaPostoUsuario.count({ where: { postoId: id, ate: null }, transaction });
+      if (dados.tipo === 'fixo' && abertas > 1) {
+        throw new ValidationError({ tipo: 'Este posto tem mais de 1 pessoa — retire as pessoas até sobrar 1 antes de torná-lo fixo' });
+      }
+      if (dados.tipo === 'avulsas' && abertas > 0) {
+        throw new ValidationError({ tipo: 'Este posto tem pessoas — retire todas antes de torná-lo de avulsas' });
+      }
+    }
+    await r.update(dados, { transaction });
+    return r.get({ plain: true });
+  });
 }
 
 // Troca as pessoas de um posto, preservando o histórico (nunca apaga passagem encerrada).
 async function definirPessoasDoPosto(postoId, usuarioIds, agora) {
   await sequelize.transaction(async (transaction) => {
+    await travarPostos(transaction);
+
+    // usuario_id não tem chave estrangeira: confere se todos existem e estão ativos
+    if (usuarioIds.length) {
+      const validos = await Usuario.count({ where: { id: { [Op.in]: usuarioIds }, ativo: true }, transaction });
+      if (validos !== usuarioIds.length) throw new ValidationError({ usuarioIds: 'Pessoa inválida ou inativa' });
+    }
+
     // Ligações abertas deste posto e das pessoas informadas (que podem estar em outro posto)
     const abertas = (await AgendaPostoUsuario.findAll({
       where: {

@@ -2,9 +2,21 @@
 // Erros vão para o errorHandler via next(err) (ValidationError vira 400).
 const repo = require('../repositories/agendaRepository');
 const service = require('../services/agendaService');
+const { UniqueConstraintError } = require('sequelize');
 const { fmtDate } = require('../utils/dateBR');
 
 const naoEncontrado = (res, msg) => res.status(404).json({ error: msg });
+
+// Importante: PUT de posto e de estimativa substituem o registro inteiro —
+// o frontend precisa enviar todos os campos.
+
+// Salvamento simultâneo que bateu no índice único: 409 sem expor detalhes do Sequelize
+function erroConflito(err) {
+  if (!(err instanceof UniqueConstraintError)) return err;
+  const e = new Error('Outra pessoa alterou os postos ao mesmo tempo. Recarregue a tela e tente de novo.');
+  e.status = 409;
+  return e;
+}
 
 module.exports = {
   // GET /api/agenda
@@ -67,7 +79,7 @@ module.exports = {
         desde: r.desde ? fmtDate(r.desde) : null,
         ate: r.ate ? fmtDate(r.ate) : null,
       })));
-    } catch (err) { next(err); }
+    } catch (err) { next(erroConflito(err)); }
   },
 
   // PUT /api/agenda/config
