@@ -1,11 +1,14 @@
 /* Agenda de Produção — tela cheia com cabeçalho próprio */
 .agenda-page { display: flex; flex-direction: column; height: 100vh; background: #f4f6f9; color: #1c2230; }
+/* Fonte-base igual à do protótipo (body): o app global usa 18px/145% e letter-spacing .18px */
+.agenda-page { font: 13px/1.4 system-ui, "Segoe UI", Roboto, sans-serif; letter-spacing: normal; }
+.agenda-page button, .agenda-page input { font-family: inherit; letter-spacing: normal; }
 
 .agenda-header {
   display: flex; align-items: center; gap: 12px; flex-wrap: nowrap; white-space: nowrap;
   background: #06324e; color: #fff; padding: 6px 14px;
 }
-.agenda-header h1 { font-size: 15px; margin: 0; color: #fff; }
+.agenda-header h1 { font-size: 15px; font-weight: 750; letter-spacing: -.01em; line-height: 1.4; margin: 0; color: #fff; }
 .agenda-header__logo img { display: block; height: 30px; width: auto; }
 .agenda-header__espaco { flex: 1 1 auto; }
 .agenda-header button {
@@ -14,8 +17,10 @@
 }
 .agenda-header button:hover { background: rgba(255, 255, 255, .26); }
 .agenda-header button:disabled { cursor: default; opacity: .7; }
+.agenda-header__menu > button { font-size: 16px; line-height: 1; padding: 5px 10px; }
+.agenda-header .agenda-header__pin { padding: 3px 8px; line-height: 1; font-size: 13px; }
 .agenda-header__pin[aria-pressed="true"] { background: rgba(255, 255, 255, .92); color: #06324e; }
-.agenda-header__refresh { padding: 3px 8px; line-height: 1; font-size: 14px; }
+.agenda-header .agenda-header__refresh { padding: 3px 8px; line-height: 1; font-size: 14px; }
 .agenda-header__refresh.gira span { display: inline-block; animation: agenda-gira .6s linear infinite; }
 @keyframes agenda-gira { to { transform: rotate(360deg); } }
 
@@ -33,7 +38,7 @@
 /* Busca */
 .agenda-busca { position: relative; flex: 0 1 220px; min-width: 120px; }
 .agenda-busca input {
-  width: 100%; box-sizing: border-box; font-size: 12.5px; padding: 4px 8px; border-radius: 7px;
+  width: 100%; box-sizing: border-box; font: inherit; font-size: 12.5px; padding: 4px 8px; border-radius: 7px;
   background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .3); color: #fff;
 }
 .agenda-busca input::placeholder { color: rgba(255, 255, 255, .6); }
