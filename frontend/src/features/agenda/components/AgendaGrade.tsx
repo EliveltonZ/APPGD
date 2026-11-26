@@ -184,7 +184,7 @@ function AgendaGradeBase({ agenda, dados, selecionado, onSelecionar, onAbrirDeta
       // Lembrete escondido no "+N ver lista": destaca o "+N" do dia (dia parado vai para o próximo útil)
       dia = Math.floor(foco.slot / Q);
       let d = dia;
-      while (d < agenda.ultimoDia && !agenda.cal.util(d)) d++;
+      while (d <= agenda.ultimoDia && !agenda.cal.util(d)) d++;
       els = pedacos(`avd:${d}`);
     }
     if (els.length) dia = diaNoTopo(linhas, Math.min(...els.map((el) => parseFloat(el.style.top) || 0)));
@@ -195,6 +195,8 @@ function AgendaGradeBase({ agenda, dados, selecionado, onSelecionar, onAbrirDeta
     if (foco.modo === "par") {
       // Faz o par pular de novo
       for (const el of els) { el.style.animation = "none"; void el.offsetWidth; el.style.animation = ""; }
+      // O foco do teclado vai para o par (sem rolar de novo)
+      els.find((el) => el.tabIndex >= 0)?.focus({ preventScroll: true });
       return;
     }
     clearTimeout(timerPiscar.current);
@@ -203,12 +205,15 @@ function AgendaGradeBase({ agenda, dados, selecionado, onSelecionar, onAbrirDeta
     timerPiscar.current = window.setTimeout(() => els.forEach((el) => el.classList.remove("achado")), PISCAR_MS);
   }, [foco, agenda, linhas, alturaUtil, rolarVertical]);
 
-  // Ao selecionar, traz o par para a vista na horizontal
+  // Ao selecionar, traz o par para a vista na horizontal (só quando a seleção muda, não a cada atualização)
+  const selAnterior = useRef(selecionado);
   useLayoutEffect(() => {
+    if (selAnterior.current === selecionado) return;
+    selAnterior.current = selecionado;
     if (!pares.size) return;
     const el = raizRef.current?.querySelector<HTMLElement>(".ag-quadro .seg.par");
     if (el) mostrarNaHorizontal(el);
-  }, [pares]);
+  }, [selecionado, pares]);
 
   // ── Zoom ──
   const mudarZoom = useCallback((valor: number) => {

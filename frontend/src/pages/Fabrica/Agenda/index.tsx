@@ -60,6 +60,14 @@ export function AgendaPage() {
     }
   }, [dados]);
 
+  // Atualizou e o bloco selecionado sumiu da agenda: desfaz a seleção
+  // (ajuste durante o desenho, padrão do React para estado que depende de outro valor)
+  const [agendaAnterior, setAgendaAnterior] = useState(agenda);
+  if (agenda !== agendaAnterior) {
+    setAgendaAnterior(agenda);
+    if (selecionado && (!agenda || !acharItem(agenda, selecionado))) setSelecionado(null);
+  }
+
   // O toast muda de identidade a cada render do provedor; guardar numa ref evita
   // que "atualizar" mude e dispare nova busca (laço infinito em caso de erro)
   const toastRef = useRef(toast);
@@ -113,7 +121,14 @@ export function AgendaPage() {
   const passarMouse = useCallback((id: string | null, x: number, y: number) => dicaRef.current?.mover(id, x, y), []);
   const abrirDetalhe = useCallback((id: string) => { esconderDica(); setDetalhe(id); }, [esconderDica]);
   const abrirMenu = useCallback((id: string, x: number, y: number) => setMenu({ id, x, y }), []);
-  const fecharMenu = useCallback(() => setMenu(null), []);
+  // Ao fechar o menu, o foco do teclado volta para o bloco (sem rolar a agenda)
+  const fecharMenu = useCallback(() => {
+    if (menu) {
+      document.querySelector<HTMLElement>(`.agenda-grade .seg[role="button"][data-id="${CSS.escape(menu.id)}"]`)
+        ?.focus({ preventScroll: true });
+    }
+    setMenu(null);
+  }, [menu]);
   const fecharDetalhe = useCallback(() => setDetalhe(null), []);
   // Seleciona o bloco e leva a vista até o par dele no outro setor
   const irParaPar = useCallback((id: string) => {

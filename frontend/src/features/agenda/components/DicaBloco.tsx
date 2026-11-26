@@ -81,7 +81,6 @@ export function DicaBloco({ agenda, dados, ref }: Props) {
               {dica.chips.map((c) => <span key={c.texto} className={`tchip${c.cls === "late" ? " late" : ""}`}>{c.texto}</span>)}
             </div>
           )}
-          {dica.pausa && <div className="tpausa"><b>⏸ Em pausa:</b> motivo não informado</div>}
           {dica.pendencia && <div className="tpend"><b>⚠ Pendência</b> (expedição)</div>}
           {dica.rodape && <div className="thint">{dica.rodape}</div>}
         </>

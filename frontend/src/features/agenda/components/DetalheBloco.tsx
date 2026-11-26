@@ -22,13 +22,22 @@ interface Props {
 // Tudo como texto do React: nome de cliente nunca vira HTML.
 export function DetalheBloco({ agenda, dados, id, podeEditar, onFechar, onAbrir, onIrParaPar, onEditarEstimativa }: Props) {
   const fechar = useRef<HTMLButtonElement>(null);
+  // "Ir para o bloco" leva o foco para o par: aí não volta para o bloco antigo
+  const voltarFoco = useRef(true);
 
-  // Foco no "×" ao abrir; ao fechar, volta para onde estava (ex.: o bloco)
+  // Foco no "×" ao abrir; ao fechar, volta para onde estava (ex.: o bloco), sem rolar a agenda
   useEffect(() => {
     const antes = document.activeElement as HTMLElement | null;
     fechar.current?.focus();
-    return () => { if (antes && document.contains(antes)) antes.focus(); };
+    return () => {
+      if (voltarFoco.current && antes && document.contains(antes)) antes.focus({ preventScroll: true });
+    };
   }, []);
+
+  const irParaPar = (pid: string) => {
+    voltarFoco.current = false;
+    onIrParaPar(pid);
+  };
 
   const lido = lerId(id);
   const dia = lido?.tipo === "dia" ? lido.dia : null;
@@ -58,7 +67,7 @@ export function DetalheBloco({ agenda, dados, id, podeEditar, onFechar, onAbrir,
       </>
     );
   } else if (det) {
-    conteudo = <Corpo det={det} podeEditar={podeEditar} onIrParaPar={onIrParaPar} onEditarEstimativa={onEditarEstimativa} />;
+    conteudo = <Corpo det={det} podeEditar={podeEditar} onIrParaPar={irParaPar} onEditarEstimativa={onEditarEstimativa} />;
   } else {
     conteudo = <p id="ag-det-titulo">Este bloco não está mais na agenda (os dados foram atualizados).</p>;
   }
@@ -107,7 +116,7 @@ function Corpo({ det, podeEditar, onIrParaPar, onEditarEstimativa }: {
       {det.alertaPrazo && <div className="alert">{det.alertaPrazo}</div>}
       {det.estourou && <div className="alert warn"><b>Passou do tempo estimado.</b> {det.estourou}</div>}
       {det.pausa && (
-        <div className="pausabox"><span><b>⏸ Em pausa</b> · outro bloco começou neste posto antes do fim deste. O motivo é informado pelo gestor da agenda.</span></div>
+        <div className="pausabox"><span><b>⏸ Em pausa</b> · outro bloco começou neste posto antes do fim deste.</span></div>
       )}
       {det.texto && <p className="muted pequeno">{det.texto}</p>}
       {det.agrupadas.length > 0 && (

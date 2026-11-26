@@ -220,7 +220,6 @@ export interface Dica {
   ambiente?: string;
   prazoLote?: string;
   chips: Chip[];
-  pausa: boolean;
   pendencia: boolean;
   rodape?: string;
 }
@@ -228,7 +227,7 @@ export interface Dica {
 export function dicaDe(agenda: Agenda, dados: Dados, id: string): Dica | null {
   const l = lerId(id);
   if (!l) return null;
-  if (l.tipo === 'dia') return { titulo: 'Sem Mont./Custom.', texto: 'Mais blocos neste dia · clique para ver a lista', chips: [], pausa: false, pendencia: false };
+  if (l.tipo === 'dia') return { titulo: 'Sem Mont./Custom.', texto: 'Mais blocos neste dia · clique para ver a lista', chips: [], pendencia: false };
   const it = acharItem(agenda, id);
   if (!it) return null;
   const oc = it.tipo === 'peca' ? it.peca.oc : it.tipo === 'fila' ? it.bloco.oc : it.lembrete.oc;
@@ -237,7 +236,6 @@ export function dicaDe(agenda: Agenda, dados: Dados, id: string): Dica | null {
   let titulo = 'Sem Mont./Custom.';
   let setor: 'M' | 'C' | null = null;
   let fora: string | null = null;
-  let pausa = false;
 
   if (it.tipo === 'lembrete') {
     const lm = it.lembrete;
@@ -251,7 +249,6 @@ export function dicaDe(agenda: Agenda, dados: Dados, id: string): Dica | null {
       const parte = parteDividida(p);
       chips.push({ texto: `${ESTADO_PECA_ICO[p.estado]} ${ESTADO_PECA_TXT[p.estado]}` + (parte ? ` · ${PARTE_TXT[parte]}` : '') });
       if (pecaAtrasada(agenda, p)) chips.push({ texto: 'Passa do prazo', cls: 'late' });
-      pausa = p.estado === 'pausa';
     } else {
       chips.push({ texto: ESTADO_FILA_TXT[it.bloco.estado] });
       if (it.bloco.passaDoPrazo) chips.push({ texto: 'Passa do prazo', cls: 'late' });
@@ -279,7 +276,6 @@ export function dicaDe(agenda: Agenda, dados: Dados, id: string): Dica | null {
     ambiente: [ped?.ambiente ?? '', ped?.numproj?.trim() ?? ''].filter(Boolean).join(' · '),
     prazoLote: ped?.lote != null ? `${prazo} · L${ped.lote}` : prazo,
     chips,
-    pausa,
     pendencia: Boolean(ped?.pendencia),
     rodape: '2 cliques: detalhes',
   };
