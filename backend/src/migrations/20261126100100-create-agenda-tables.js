@@ -19,6 +19,9 @@ module.exports = {
         ativo: { type: Sequelize.BOOLEAN, allowNull: false, defaultValue: true },
       }, { transaction: t });
       await q('ALTER TABLE "tblAgendaPostos" ENABLE ROW LEVEL SECURITY;');
+      // Só aceita valores válidos de setor e tipo
+      await q('ALTER TABLE "tblAgendaPostos" ADD CONSTRAINT "tblAgendaPostos_setor_ck" CHECK ("setor" IN (\'M\', \'C\', \'F\'));');
+      await q('ALTER TABLE "tblAgendaPostos" ADD CONSTRAINT "tblAgendaPostos_tipo_ck" CHECK ("tipo" IN (\'fixo\', \'bancada\', \'avulsas\'));');
 
       // ── Histórico de passagens de pessoas pelos postos
       await queryInterface.createTable('tblAgendaPostoUsuario', {
@@ -50,6 +53,8 @@ module.exports = {
         informado_em: { type: Sequelize.DATE, allowNull: false },
       }, { transaction: t });
       await q('ALTER TABLE "tblAgendaEstimativa" ENABLE ROW LEVEL SECURITY;');
+      // Quartos de dia: vazio ou entre 0 e 200
+      await q('ALTER TABLE "tblAgendaEstimativa" ADD CONSTRAINT "tblAgendaEstimativa_quartos_ck" CHECK (("montagem" IS NULL OR "montagem" BETWEEN 0 AND 200) AND ("paineis" IS NULL OR "paineis" BETWEEN 0 AND 200) AND ("acabamento" IS NULL OR "acabamento" BETWEEN 0 AND 200));');
 
       // ── Configurações da Agenda
       await queryInterface.createTable('tblAgendaConfig', {
