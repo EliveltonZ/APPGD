@@ -58,6 +58,16 @@ export function estadoDoPedido(p: PedidoAgenda): EstadoFila {
   return 'agenda';
 }
 
+/**
+ * Peça aberta (andamento/pausa) que passa do prazo: o último quarto previsto cai depois do dia do prazo.
+ * Peça concluída nunca é atrasada; sem prazo ou sem quartos próprios também não.
+ * Regra única, usada pela grade (brilho vermelho) e pelo contador "passam do prazo".
+ */
+export function pecaAtrasada(p: Peca, prazoDia: number | null): boolean {
+  if (p.estado === 'concluido' || prazoDia == null || !p.slots.length) return false;
+  return Math.floor(p.slots[p.slots.length - 1] / Q) > prazoDia;
+}
+
 /** Estimativa "vazia": sem linha ou com as três partes sem valor. */
 export const semValor = (e: Estimativa | undefined): boolean =>
   !e || (e.montagem == null && e.paineis == null && e.acabamento == null);

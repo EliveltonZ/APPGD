@@ -3,10 +3,11 @@
 // "Sem Mont./Custom." e a lista "Sem estimativa".
 import type { DadosAgenda, Estimativa, PedidoAgenda } from './tipos.ts';
 import type { Agenda, Lembrete } from './fila.ts';
+import type { Calendario } from './calendario.ts';
 import { Q, criarCalendario } from './calendario.ts';
 import { somarDias } from './feriados.ts';
 import { lerApontamentos } from './apontamentos.ts';
-import { montarFila, semValor } from './fila.ts';
+import { montarFila, pecaAtrasada, semValor } from './fila.ts';
 
 export type { Agenda, BlocoFila, EstadoFila, Lembrete } from './fila.ts';
 
@@ -37,6 +38,12 @@ function inicioDaJanela(dados: DadosAgenda, hoje: string): string {
  */
 export const jaConcluido = (p: PedidoAgenda): boolean =>
   p.montagem.fim != null && p.paineis.fim != null && p.acabamento.fim != null;
+
+// Dia do calendário do prazo do pedido (null se não tem prazo)
+function prazoDiaDe(dados: DadosAgenda, cal: Calendario, oc: number): number | null {
+  const pz = dados.pedidos.find((p) => p.oc === oc)?.prazo;
+  return pz ? cal.diaDe(pz) : null;
+}
 
 export function montarAgenda(dados: DadosAgenda): Agenda {
   // "Hoje" vem sempre de dados.agora (hora do servidor)
@@ -98,7 +105,10 @@ export function montarAgenda(dados: DadosAgenda): Agenda {
     semEstimativa,
     aConferir: apont.aConferir,
     semPosto,
-    passamDoPrazo: fila.filter((b) => b.passaDoPrazo).length,
+    // Blocos da fila que passam do prazo + peças abertas atrasadas (mesma regra da grade)
+    passamDoPrazo:
+      fila.filter((b) => b.passaDoPrazo).length +
+      apont.pecas.filter((p) => pecaAtrasada(p, prazoDiaDe(dados, cal, p.oc))).length,
     // Nunca passa do último dia do calendário
     ultimoDia: Math.min(maior + 7, cal.nDias - 1),
   };

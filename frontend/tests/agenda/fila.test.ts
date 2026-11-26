@@ -325,3 +325,25 @@ test('10. Sem estimativa: pedido com montagem, painéis e acabamento concluídos
   }));
   assert.deepEqual(a.semEstimativa, [{ oc: 61, semPrazo: false }, { oc: 62, semPrazo: false }, { oc: 63, semPrazo: true }]);
 });
+
+test('11. contador de prazo: peça aberta atrasada conta; concluída não; fila atrasada continua contando', () => {
+  const a = montarAgenda(dados({
+    config: { margemDias: 0 },
+    pedidos: [
+      // peça em andamento (estimativa 12 = 3 dias úteis a partir de 25/11) com prazo amanhã → atrasada
+      pedido(1, { prazo: '2026-11-26', montagem: ap('2026-11-25 07:30:00', null, 1) }),
+      // peça em pausa no prazo folgado → não conta
+      pedido(2, { prazo: '2026-12-30', montagem: ap('2026-11-25 07:30:00', null, 2) }),
+      // peça concluída com prazo vencido → não conta
+      pedido(3, { prazo: '2026-11-24', montagem: ap('2026-11-23 08:00:00', '2026-11-25 10:00:00', 3) }),
+      // bloco da fila que passa do prazo → conta
+      pedido(4, { prazo: '2026-11-26' }),
+    ],
+    estimativas: [est(1, 12), est(2, 4), est(3, 4), est(4, 12)],
+  }));
+  const peca = (oc: number) => a.pecas.find((p) => p.oc === oc);
+  assert.equal(peca(1)?.estado, 'andamento');
+  assert.equal(peca(3)?.estado, 'concluido');
+  assert.equal(a.fila.filter((b) => b.passaDoPrazo).length, 1);
+  assert.equal(a.passamDoPrazo, 2); // 1 peça aberta atrasada + 1 bloco da fila
+});

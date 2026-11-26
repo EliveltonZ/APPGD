@@ -4,7 +4,7 @@ import type { DadosAgenda, Posto, TipoPosto } from './engine/tipos.ts';
 import type { Agenda, EstadoFila } from './engine/fila.ts';
 import type { Calendario } from './engine/calendario.ts';
 import { Q } from './engine/calendario.ts';
-import { estadoDoPedido } from './engine/fila.ts';
+import { estadoDoPedido, pecaAtrasada } from './engine/fila.ts';
 
 // ── Medidas (iguais ao protótipo) ──
 /** Espaço entre postos (px). */
@@ -330,9 +330,8 @@ export function montarDesenhos(agenda: Agenda, colunas: Coluna[]): Desenho[] {
     if (p.estado === 'pausa') etiquetas.push('⏸ EM PAUSA');
     const t = texto(p.oc, p.setor, coluna, { agrupadas: agrupadas.get(p.id) ?? 0, etiquetas });
     if (p.estado === 'concluido') t.icones.unshift('conc');
-    const pz = prazoDia(p.oc);
-    // "Passa do prazo" é sobre o fim previsto: peça concluída não pulsa
-    const atrasado = p.estado !== 'concluido' && pz != null && Math.floor(p.slots[p.slots.length - 1] / Q) > pz;
+    // "Passa do prazo" é sobre o fim previsto: peça concluída não pulsa (regra única do engine)
+    const atrasado = pecaAtrasada(p, prazoDia(p.oc));
     out.push({ id: p.id, tipo: 'peca', coluna, slots: p.slots, cor, atrasado, fila: false, texto: t });
   }
 
