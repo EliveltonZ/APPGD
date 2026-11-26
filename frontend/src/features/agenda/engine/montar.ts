@@ -1,0 +1,80 @@
+// Montagem final da Agenda de Produção: único ponto que a tela usa.
+// Junta calendário, apontamentos (peças fixas), fila "Mais cedo possível", lembretes do
+// "Sem Mont./Custom." e a lista "Sem estimativa".
+import type { DadosAgenda, Estimativa, PedidoAgenda } from './tipos.ts';
+import type { Agenda, Lembrete } from './fila.ts';
+import { Q, criarCalendario } from './calendario.ts';
+import { somarDias } from './feriados.ts';
+import { lerApontamentos } from './apontamentos.ts';
+import { montarFila, semValor } from './fila.ts';
+
+export type { Agenda, BlocoFila, EstadoFila, Lembrete } from './fila.ts';
+
+/** Dias do calendário da agenda. */
+const N_DIAS = 400;
+/** A janela volta no máximo este número de dias antes de hoje. */
+const MAX_DIAS_ATRAS = 30;
+
+// Início da janela: hoje, ou o início mais antigo de peça ainda aberta (andamento/pausa),
+// limitado a 30 dias antes de hoje. Calculado direto dos dados, porque a leitura dos
+// apontamentos já precisa do calendário pronto. Registros sem responsável não viram peça.
+function inicioDaJanela(dados: DadosAgenda, hoje: string): string {
+  const limite = somarDias(hoje, -MAX_DIAS_ATRAS);
+  let inicio = hoje;
+  for (const p of dados.pedidos) {
+    for (const a of [p.montagem, p.paineis, p.acabamento]) {
+      if (a.inicio == null || a.fim != null || a.resp == null) continue;
+      const d = a.inicio.slice(0, 10);
+      if (d < inicio) inicio = d;
+    }
+  }
+  return inicio < limite ? limite : inicio;
+}
+
+export function montarAgenda(dados: DadosAgenda): Agenda {
+  // "Hoje" vem sempre de dados.agora (hora do servidor)
+  const hoje = dados.agora.slice(0, 10);
+  const cal = criarCalendario(inicioDaJanela(dados, hoje), N_DIAS);
+  const hojeDia = cal.diaDe(hoje);
+
+  const apont = lerApontamentos(dados, cal);
+  const { fila, faixaMargem, semPosto } = montarFila({ dados, cal, hojeDia, apont });
+
+  // ── Sem estimativa e lembretes ──
+  // Pedido sem prazo nunca entra na fila nem nos lembretes (semPrazo: true, mesmo com estimativa).
+  // Estimativa sem nenhuma parte positiva (as preenchidas todas 0) → lembrete no dia do prazo.
+  const estPorOc = new Map<number, Estimativa>(dados.estimativas.map((e) => [e.oc, e]));
+  const semEstimativa: Agenda['semEstimativa'] = [];
+  const lembretes: Lembrete[] = [];
+  for (const ped of dados.pedidos) {
+    const e = estPorOc.get(ped.oc);
+    if (ped.prazo == null) { semEstimativa.push({ oc: ped.oc, semPrazo: true }); continue; }
+    if (!e || semValor(e)) { semEstimativa.push({ oc: ped.oc, semPrazo: false }); continue; }
+    if ((e.montagem ?? 0) <= 0 && (e.paineis ?? 0) <= 0 && (e.acabamento ?? 0) <= 0) {
+      lembretes.push({ oc: ped.oc, dia: cal.diaDe(ped.prazo), concluido: apont.avulsasConcluidas.has(ped.oc) });
+    }
+  }
+
+  // ── Último dia usado (+ 7 de folga para a grade) ──
+  let maior = hojeDia;
+  const usar = (slot: number) => { maior = Math.max(maior, Math.floor(slot / Q)); };
+  for (const p of apont.pecas) p.slots.forEach(usar);
+  for (const b of fila) b.slots.forEach(usar);
+  for (const fx of Object.values(faixaMargem)) fx.forEach(usar);
+  for (const l of lembretes) maior = Math.max(maior, l.dia);
+
+  return {
+    cal,
+    hojeDia,
+    pedidos: new Map<number, PedidoAgenda>(dados.pedidos.map((p) => [p.oc, p])),
+    pecas: apont.pecas,
+    fila,
+    lembretes,
+    faixaMargem,
+    semEstimativa,
+    aConferir: apont.aConferir,
+    semPosto,
+    passamDoPrazo: fila.filter((b) => b.passaDoPrazo).length,
+    ultimoDia: maior + 7,
+  };
+}
