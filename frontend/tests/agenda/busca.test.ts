@@ -115,3 +115,27 @@ test('10. texto vazio ou só espaços → []', () => {
   assert.deepEqual(buscarNaAgenda(ag, ''), []);
   assert.deepEqual(buscarNaAgenda(ag, '   '), []);
 });
+
+test('11. trabalho feito no sábado (visto no próprio sábado) → acha como peça na segunda', () => {
+  const ag = montarAgenda(dados({
+    agora: '2026-11-28 14:00:00', // sábado
+    pedidos: [pedido(70, { montagem: ap('2026-11-28 08:00:00', '2026-11-28 12:00:00', 1) })],
+    estimativas: [est(70, 4)],
+  }));
+  const p = ag.pecas.find((x) => x.oc === 70);
+  assert.ok(p);
+  assert.equal(p.slots.length, 1);
+  const o = buscarNaAgenda(ag, '70')[0].onde;
+  assert.deepEqual(o, { tipo: 'peca', id: p.id, slot: p.slots[0] });
+  assert.equal(o.slot, (ag.cal.diaDe('2026-11-30')) * Q); // primeiro ¼ da segunda
+});
+
+test('12. cliente vazio vindo do banco não quebra a busca', () => {
+  const ped = pedido(71);
+  (ped as unknown as { cliente: string | null }).cliente = null;
+  const ag = montarAgenda(dados({ pedidos: [ped], estimativas: [est(71, 4)] }));
+  assert.deepEqual(buscarNaAgenda(ag, 'cliente'), []);
+  const r = buscarNaAgenda(ag, '71');
+  assert.equal(r.length, 1);
+  assert.equal(r[0].cliente, '');
+});

@@ -565,3 +565,42 @@ test('estimativa zero na peça iniciada → nunca estoura', () => {
   assert.equal(p.realizado, 3);
   assert.equal(p.estourou, false);
 });
+
+// ── Fix pós-Tarefa 8: trabalho em fim de semana ────────────────────
+
+test('montagem feita só no sábado e concluída → ocupa o 1º quarto da segunda', () => {
+  const r = lerApontamentos(dados({
+    pedidos: [pedido(50, { montagem: ap('2026-11-21 09:00:00', '2026-11-21 16:00:00', 1) })], // sábado
+    estimativas: [est(50, 4)],
+  }), cal);
+  const p = peca(r, 50);
+  const seg = cal.diaDe('2026-11-23') * Q;
+  assert.equal(p.estado, 'concluido');
+  assert.equal(p.inicio, seg);
+  assert.deepEqual(p.slots, [seg]);
+  assert.equal(p.agrupadaEm, undefined);
+  assert.equal(r.fimTravado[M1], seg + 1);
+});
+
+test('sábado concluído + peça seguinte começando segunda 07:30 → agrupada nela', () => {
+  const r = lerApontamentos(dados({
+    pedidos: [
+      pedido(51, { montagem: ap('2026-11-21 09:00:00', '2026-11-21 16:00:00', 1) }),
+      pedido(52, { montagem: ap('2026-11-23 07:30:00', '2026-11-23 16:00:00', 1) }),
+    ],
+    estimativas: [est(51, 4), est(52, 4)],
+  }), cal);
+  const a = peca(r, 51), b = peca(r, 52);
+  const seg = cal.diaDe('2026-11-23') * Q;
+  assert.deepEqual(a.slots, []);
+  assert.equal(a.agrupadaEm, b.id);
+  assert.deepEqual(b.slots, faixa(seg, seg + 3));
+});
+
+test('início e fim no domingo, com fim "antes" do início depois de ajustar → 1 quarto na segunda', () => {
+  const r = lerApontamentos(dados({
+    pedidos: [pedido(53, { montagem: ap('2026-11-22 10:00:00', '2026-11-22 09:00:00', 1) })], // fim < início
+    estimativas: [est(53, 4)],
+  }), cal);
+  assert.deepEqual(peca(r, 53).slots, [cal.diaDe('2026-11-23') * Q]);
+});

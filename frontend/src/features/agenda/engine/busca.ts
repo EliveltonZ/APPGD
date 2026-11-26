@@ -48,7 +48,8 @@ export function buscarNaAgenda(ag: Agenda, texto: string): ResultadoBusca[] {
   const q = normalizar(texto.trim());
   if (!q) return [];
   const achados = [...ag.pedidos.values()].filter(
-    (p) => String(p.oc).includes(q) || normalizar(p.cliente).includes(q),
+    // cliente pode vir vazio do banco apesar do tipo: protege a busca
+    (p) => String(p.oc).includes(q) || normalizar(p.cliente ?? '').includes(q),
   );
   // Prazo (sem prazo por último), depois O.C.
   achados.sort((a, b) => {
@@ -61,7 +62,7 @@ export function buscarNaAgenda(ag: Agenda, texto: string): ResultadoBusca[] {
   });
   return achados.slice(0, MAX_RESULTADOS).map((p) => ({
     oc: p.oc,
-    cliente: p.cliente,
+    cliente: p.cliente ?? '',
     ambiente: p.ambiente ?? '',
     onde: onde(ag, p.oc),
   }));

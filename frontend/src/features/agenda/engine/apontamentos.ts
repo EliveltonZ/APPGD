@@ -263,13 +263,21 @@ export function lerApontamentos(dados: DadosAgenda, cal: Calendario): ResultadoA
       };
     });
 
-    // Peças que ficaram sem quartos por começarem no mesmo ¼ que a seguinte: agrupadas na
-    // próxima peça da lista que ocupa a grade (nada se sobrepõe e nada vai para A conferir).
+    // Toda peça precisa aparecer na grade. Trabalho feito em dia parado (ex.: sábado) já cai no
+    // primeiro ¼ útil seguinte: slotDe('inicio') empurra o início para frente e fimAteDe garante
+    // fim ≥ início + 1. Se esse ¼ ficou com a peça seguinte (mesmo ¼), a peça é agrupada nela
+    // (nada se sobrepõe e nada vai para A conferir).
     doGrupo.forEach((p, i) => {
       if (!p || p.slots.length) return;
       for (let j = i + 1; j < doGrupo.length; j++) {
         const q = doGrupo[j];
         if (q && q.slots.length) { p.agrupadaEm = q.id; break; }
+      }
+      // Proteção: sem peça para agrupar, ocupa o primeiro ¼ útil a partir do seu início
+      if (p.agrupadaEm == null) {
+        for (let s = p.inicio; s < N; s++) {
+          if (cal.util(Math.floor(s / Q))) { p.inicio = s; p.slots = [s]; break; }
+        }
       }
     });
     for (const p of doGrupo) if (p) pecas.push(p);
