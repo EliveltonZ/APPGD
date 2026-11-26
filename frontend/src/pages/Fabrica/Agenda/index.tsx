@@ -30,7 +30,20 @@ export function AgendaPage() {
   const ultimaRef = useRef(0); // quando foi a última atualização bem-sucedida
   const emAndamento = useRef(false); // evita duas buscas ao mesmo tempo
 
-  const agenda = useMemo(() => (dados ? montarAgenda(dados) : null), [dados]);
+  // Se montar a agenda falhar, não derruba a tela: fica sem agenda e mostra aviso
+  const { agenda, erroMontar } = useMemo(() => {
+    if (!dados) return { agenda: null, erroMontar: false };
+    try {
+      return { agenda: montarAgenda(dados), erroMontar: false };
+    } catch {
+      return { agenda: null, erroMontar: true };
+    }
+  }, [dados]);
+
+  // O toast muda de identidade a cada render do provedor; guardar numa ref evita
+  // que "atualizar" mude e dispare nova busca (laço infinito em caso de erro)
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
 
   const atualizar = useCallback(async () => {
     if (emAndamento.current) return;
@@ -42,12 +55,12 @@ export function AgendaPage() {
       setAtualizadoEm(horaAgora());
     } catch (e) {
       // Erro: avisa e mantém os dados anteriores na tela
-      toast.error(e instanceof Error ? e.message : "Não foi possível atualizar a Agenda.");
+      toastRef.current.error(e instanceof Error ? e.message : "Não foi possível atualizar a Agenda.");
     } finally {
       emAndamento.current = false;
       setAtualizando(false);
     }
-  }, [toast]);
+  }, []);
 
   // Ao abrir + a cada 60 min
   useEffect(() => {
@@ -87,7 +100,8 @@ export function AgendaPage() {
         onEscolher={() => { /* a Tarefa 11 liga ao rolar/selecionar */ }}
       />
       <main className="agenda-corpo">
-        {!agenda && (atualizando ? <p>Carregando a Agenda…</p> : <p>Não foi possível carregar a Agenda. Use o botão ↻ para tentar de novo.</p>)}
+        {erroMontar && <p>Não foi possível montar a agenda com os dados recebidos. Clique em ↻ ou avise o responsável.</p>}
+        {!agenda && !erroMontar && (atualizando ? <p>Carregando a Agenda…</p> : <p>Não foi possível carregar a Agenda. Use o botão ↻ para tentar de novo.</p>)}
         {agenda && (
           <>
             <strong>Dados carregados (a grade vem na próxima tarefa)</strong>

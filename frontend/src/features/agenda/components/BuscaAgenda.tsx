@@ -39,7 +39,7 @@ export function BuscaAgenda({ agenda, onEscolher }: Props) {
     if (e.key === "ArrowDown") {
       e.preventDefault();
       setAberta(true);
-      setAtivo((a) => Math.min(a + 1, lista.length - 1));
+      setAtivo((a) => Math.max(0, Math.min(a + 1, lista.length - 1)));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setAtivo((a) => Math.max(a - 1, 0));
