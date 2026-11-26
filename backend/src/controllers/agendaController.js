@@ -1,0 +1,80 @@
+// Agenda de Produção — recebe a requisição, valida (service) e chama o repositório.
+// Erros vão para o errorHandler via next(err) (ValidationError vira 400).
+const repo = require('../repositories/agendaRepository');
+const service = require('../services/agendaService');
+const { fmtDate } = require('../utils/dateBR');
+
+const naoEncontrado = (res, msg) => res.status(404).json({ error: msg });
+
+module.exports = {
+  // GET /api/agenda
+  async obter(req, res, next) {
+    try {
+      const [{ projetos, producao }, estimativas, postos, postoUsuario, usuarios, config] = await Promise.all([
+        repo.listarProjetosDaAgenda(),
+        repo.listarEstimativas(),
+        repo.listarPostos(),
+        repo.listarPostoUsuario(),
+        repo.listarUsuariosAtivos(),
+        repo.lerConfig(),
+      ]);
+      res.json(service.montarResposta({
+        projetos, producao, estimativas, postos, postoUsuario, usuarios, config, agora: new Date(),
+      }));
+    } catch (err) { next(err); }
+  },
+
+  // PUT /api/agenda/estimativas/:oc
+  async salvarEstimativa(req, res, next) {
+    try {
+      const oc = Number(req.params.oc);
+      const pedido = Number.isSafeInteger(oc) && oc > 0 ? await repo.buscarPrazoDoPedido(oc) : null;
+      const dados = service.validarEstimativa({ ...req.body, ordemdecompra: req.params.oc }, pedido);
+      res.json(await repo.salvarEstimativa(dados, req.user.sub));
+    } catch (err) { next(err); }
+  },
+
+  // POST /api/agenda/postos
+  async criarPosto(req, res, next) {
+    try {
+      const dados = service.validarPosto(req.body);
+      res.status(201).json(await repo.criarPosto(dados));
+    } catch (err) { next(err); }
+  },
+
+  // PUT /api/agenda/postos/:id
+  async atualizarPosto(req, res, next) {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isSafeInteger(id)) return naoEncontrado(res, 'Posto não encontrado');
+      const dados = service.validarPosto(req.body);
+      const posto = await repo.atualizarPosto(id, dados);
+      if (!posto) return naoEncontrado(res, 'Posto não encontrado');
+      res.json(posto);
+    } catch (err) { next(err); }
+  },
+
+  // PUT /api/agenda/postos/:id/pessoas
+  async definirPessoas(req, res, next) {
+    try {
+      const id = Number(req.params.id);
+      const posto = Number.isSafeInteger(id) ? await repo.buscarPosto(id) : null;
+      if (!posto) return naoEncontrado(res, 'Posto não encontrado');
+      const ids = service.validarPessoasDoPosto(posto, (req.body || {}).usuarioIds);
+      const linhas = await repo.definirPessoasDoPosto(id, ids, new Date());
+      res.json(linhas.map((r) => ({
+        usuario: r.usuarioId, posto: r.postoId,
+        desde: r.desde ? fmtDate(r.desde) : null,
+        ate: r.ate ? fmtDate(r.ate) : null,
+      })));
+    } catch (err) { next(err); }
+  },
+
+  // PUT /api/agenda/config
+  async salvarConfig(req, res, next) {
+    try {
+      const dados = service.validarConfig(req.body);
+      res.json(await repo.salvarConfig(dados));
+    } catch (err) { next(err); }
+  },
+};
