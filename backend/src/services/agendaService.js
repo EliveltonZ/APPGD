@@ -20,7 +20,7 @@ function validarEstimativa(body, pedido) {
   const b = body || {};
   const errors = {};
   const oc = paraInteiro(b.ordemdecompra);
-  if (Number.isNaN(oc) || oc <= 0) errors.ordemdecompra = 'O.C. obrigatória';
+  if (Number.isNaN(oc) || oc <= 0 || !Number.isSafeInteger(oc)) errors.ordemdecompra = 'O.C. obrigatória';
   else if (!pedido) errors.ordemdecompra = 'Pedido não encontrado';
   else if (vazio(pedido.dataentrega)) {
     errors.prazo = 'Pedido sem data de entrega — cadastre a data no pedido antes de informar a estimativa';
@@ -40,8 +40,17 @@ function validarEstimativa(body, pedido) {
 // Dia do calendário em Brasília ("AAAA-MM-DD").
 const diaBR = (d) => fmtDate(d).slice(0, 10);
 
-function planejarPessoasDoPosto({ postoId, usuarioIds, abertas, comHistorico, agora }) {
-  const ids = [...new Set(usuarioIds)];
+// Sem data de criação conhecida, a ligação é tratada como antiga (nunca apaga histórico)
+const ehDeHoje = (criadoEm, agora) => criadoEm != null && diaBR(criadoEm) === diaBR(agora);
+
+function planejarPessoasDoPosto(entrada) {
+  const { comHistorico, agora } = entrada;
+  const postoId = Number(entrada.postoId);
+  const ids = [...new Set((entrada.usuarioIds || []).map(Number))];
+  // ids podem chegar como texto (ex.: req.params); converte para número
+  const abertas = (entrada.abertas || []).map((l) => ({
+    ...l, id: Number(l.id), usuarioId: Number(l.usuarioId), postoId: Number(l.postoId),
+  }));
   const apagar = [];
   const fechar = [];
   const criar = [];
@@ -52,7 +61,7 @@ function planejarPessoasDoPosto({ postoId, usuarioIds, abertas, comHistorico, ag
     if (l.postoId === postoId && ids.includes(l.usuarioId)) continue; // já está no posto certo
     const estaNoPosto = l.postoId === postoId; // saiu deste posto
     if (!estaNoPosto && !ids.includes(l.usuarioId)) continue; // ligação de outro posto, de outra pessoa
-    if (diaBR(l.criadoEm) === diaBR(agora)) {
+    if (ehDeHoje(l.criadoEm, agora)) {
       apagar.push(l.id);
       herdado.set(l.usuarioId, l.desde);
     } else {
@@ -81,14 +90,21 @@ function validarPosto(body) {
   let ordem = 0;
   if (!vazio(b.ordem)) {
     ordem = paraInteiro(b.ordem);
-    if (Number.isNaN(ordem) || ordem < 0) errors.ordem = 'Ordem inválida';
+    if (Number.isNaN(ordem) || ordem < 0 || ordem > 32767) errors.ordem = 'Ordem inválida (0 a 32767)';
+  }
+  let ativo = true;
+  if (b.ativo !== undefined) {
+    if (b.ativo === true || b.ativo === 'true') ativo = true;
+    else if (b.ativo === false || b.ativo === 'false') ativo = false;
+    else errors.ativo = 'Ativo deve ser verdadeiro ou falso';
   }
   if (Object.keys(errors).length) throw new ValidationError(errors);
-  return { nome, setor: b.setor, tipo: b.tipo, ordem, ativo: b.ativo === undefined ? true : Boolean(b.ativo) };
+  return { nome, setor: b.setor, tipo: b.tipo, ordem, ativo };
 }
 
 function validarPessoasDoPosto(posto, usuarioIds) {
-  const ids = [...new Set(usuarioIds || [])];
+  if (!Array.isArray(usuarioIds)) throw new ValidationError({ usuarioIds: 'Lista de pessoas inválida' });
+  const ids = [...new Set(usuarioIds)];
   if (ids.some((id) => !Number.isInteger(id))) throw new ValidationError({ usuarioIds: 'Pessoa inválida' });
   if (posto.tipo === 'fixo' && ids.length > 1) throw new ValidationError({ usuarioIds: 'Posto fixo aceita no máximo 1 pessoa' });
   if (posto.tipo === 'avulsas' && ids.length > 0) throw new ValidationError({ usuarioIds: 'Posto de avulsas não tem pessoas' });
@@ -159,7 +175,7 @@ function montarResposta({ projetos, producao, estimativas, postos, postoUsuario,
       ate: r.ate ? fmtDate(r.ate) : null,
     })),
     usuarios: (usuarios || []).map((u) => ({ id: u.id, nome: u.login })),
-    config: { margemDias: Number.isNaN(margemNum) ? MARGEM_PADRAO : margemNum },
+    config: { margemDias: (Number.isNaN(margemNum) || margemNum < 0 || margemNum > 20) ? MARGEM_PADRAO : margemNum },
   };
 }
 

@@ -80,3 +80,39 @@ test('montarResposta junta projeto, produção e estimativa por O.C., com client
   assert.equal(r.config.margemDias, 2);
   assert.equal(r.agora, '2026-11-25 12:00:00');
 });
+
+test('endurecimento: criadoEm ausente é tratado como antigo (fecha, nunca apaga)', () => {
+  for (const criadoEm of [null, undefined]) {
+    const abertas = [{ id: 60, usuarioId: 7, postoId: 1, desde: null, criadoEm }];
+    const r = s.planejarPessoasDoPosto({ postoId: 2, usuarioIds: [7], abertas, comHistorico: new Set([7]), agora });
+    assert.deepEqual(r.apagar, []);
+    assert.deepEqual(r.fechar, [{ id: 60, ate: agora }]);
+  }
+});
+test('endurecimento: ids em texto se comportam como números', () => {
+  const abertas = [{ id: '61', usuarioId: '8', postoId: '4', desde: null, criadoEm: ontem }];
+  const r = s.planejarPessoasDoPosto({ postoId: '4', usuarioIds: ['8'], abertas, comHistorico: new Set([8]), agora });
+  assert.deepEqual(r, { apagar: [], fechar: [], criar: [] });
+});
+test('endurecimento: ativo só aceita booleano ou "true"/"false"', () => {
+  assert.equal(s.validarPosto({ nome: 'P', setor: 'M', tipo: 'fixo', ativo: 'false' }).ativo, false);
+  for (const v of [1, 'sim', null, 0]) {
+    assert.throws(() => s.validarPosto({ nome: 'P', setor: 'M', tipo: 'fixo', ativo: v }), (e) => !!e.errors.ativo);
+  }
+});
+test('endurecimento: usuarioIds que não é lista vira erro de validação', () => {
+  for (const v of [undefined, null, '1', { a: 1 }]) {
+    assert.throws(() => s.validarPessoasDoPosto({ tipo: 'bancada' }, v), (e) => e.code === 'VALIDACAO' && !!e.errors.usuarioIds);
+  }
+});
+test('endurecimento: limites de ordem e O.C.', () => {
+  assert.throws(() => s.validarPosto({ nome: 'P', setor: 'M', tipo: 'fixo', ordem: 32768 }), (e) => !!e.errors.ordem);
+  assert.equal(s.validarPosto({ nome: 'P', setor: 'M', tipo: 'fixo', ordem: 32767 }).ordem, 32767);
+  assert.throws(() => s.validarEstimativa({ ordemdecompra: 2 ** 60, montagem: 1 }, comPrazo), (e) => !!e.errors.ordemdecompra);
+  assert.throws(() => s.validarEstimativa({ ordemdecompra: 0, montagem: 1 }, comPrazo), (e) => !!e.errors.ordemdecompra);
+});
+test('endurecimento: margem salva fora de 0–20 volta ao padrão 2', () => {
+  const base = { projetos: [], producao: [], estimativas: [], postos: [], postoUsuario: [], usuarios: [], agora };
+  assert.equal(s.montarResposta({ ...base, config: [{ chave: 'margem_dias', valor: '99' }] }).config.margemDias, 2);
+  assert.equal(s.montarResposta({ ...base, config: [{ chave: 'margem_dias', valor: '5' }] }).config.margemDias, 5);
+});
