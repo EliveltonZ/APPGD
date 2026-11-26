@@ -1,14 +1,16 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent, UIEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { KeyboardEvent, MouseEvent, PointerEvent, UIEvent } from "react";
 import type { Agenda } from "../engine/montar";
 import type { DadosAgenda } from "../engine/tipos";
 import type { Calendario } from "../engine/calendario";
-import type { Coluna, Desenho, Grupo, Linhas } from "../grade";
+import type { Linhas } from "../grade";
 import {
-  ALTURA_UTIL, G, LARGURA_DIAS, diaNoTopo, infoDia, larguraBase, limitarZoom, montarColunas,
-  montarDesenhos, montarLinhas, trechos,
+  ALTURA_UTIL, G, LARGURA_DIAS, diaNoTopo, larguraBase, limitarZoom, montarColunas,
+  montarDesenhos, montarLinhas,
 } from "../grade";
-import { BlocoAgenda } from "./BlocoAgenda";
+import { ajustarTexto } from "./ajustarTexto";
+import { ColunaDias } from "./ColunaDias";
+import { Quadro } from "./Quadro";
 
 interface Props {
   agenda: Agenda;
@@ -39,228 +41,6 @@ function gravar(chave: string, valor: number) {
   try { localStorage.setItem(chave, String(valor)); } catch { /* sem armazenamento */ }
 }
 
-// ── Ajuste do texto dos blocos (porta fitText do protótipo) ──
-// Cliente e ambiente quebram em até 3 linhas sem cortar palavra; a letra cresce um pouco com o zoom
-// (máx. +20%). Trabalha em lotes (escreve tudo, mede tudo) para não deixar a tela lenta.
-const LC_MAX = 3;
-const FS_BASE = 10;
-const FS_MAXESC = 1.2;
-
-interface Medida {
-  sg: HTMLElement;
-  bt: HTMLElement | null;
-  cli: HTMLElement | null;
-  amb: HTMLElement | null;
-  nc?: number;
-  na?: number;
-  over?: number;
-}
-
-const cabeTudo = (x: Medida): boolean => {
-  if (x.sg.scrollHeight > x.sg.clientHeight + 1) return false;
-  if (x.bt && x.bt.scrollWidth > x.bt.clientWidth + 1) return false;
-  return ![x.cli, x.amb].some((el) => el && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1));
-};
-const liberaQuebra = (lista: Medida[]) => {
-  for (const x of lista) for (const el of [x.cli, x.amb]) {
-    if (!el) continue;
-    el.classList.add("wr");
-    el.style.setProperty("--lc", String(LC_MAX));
-  }
-};
-
-function ajustarTexto(raiz: HTMLElement, zoom: number) {
-  const todos: Medida[] = [...raiz.querySelectorAll<HTMLElement>(".ag-quadro .seg")].map((sg) => ({
-    sg,
-    bt: sg.querySelector<HTMLElement>(":scope > .bt"),
-    cli: sg.querySelector<HTMLElement>(":scope > .cli"),
-    amb: sg.querySelector<HTMLElement>(":scope > .amb"),
-  })).filter((x) => x.cli || x.amb);
-  // Volta ao estado inicial (o React reaproveita os elementos entre um desenho e outro)
-  for (const x of todos) {
-    x.sg.style.fontSize = "";
-    x.bt?.classList.remove("semico");
-    for (const el of [x.cli, x.amb]) { if (el) { el.classList.remove("wr"); el.style.removeProperty("--lc"); } }
-  }
-  // Tamanhos a tentar: do maior (cresce na metade do ritmo do zoom) até o normal
-  const maxE = Math.min(FS_MAXESC, 1 + Math.max(0, zoom - 1) * 0.5);
-  const niveis: number[] = [];
-  for (let e = maxE; e > 1.001; e -= 0.05) niveis.push(e);
-  let resta = todos;
-  for (const e of niveis) {
-    for (const x of resta) x.sg.style.fontSize = `${(FS_BASE * e).toFixed(2)}px`;
-    liberaQuebra(resta);
-    resta = resta.filter((x) => !cabeTudo(x));
-    if (!resta.length) return;
-  }
-  // Tamanho normal: libera a quebra e, se faltar altura, tira linhas do texto mais comprido
-  for (const x of resta) x.sg.style.fontSize = "";
-  liberaQuebra(resta);
-  const tiraIco = resta.map((x) => Boolean(x.bt && x.bt.querySelector(".icos") && x.bt.scrollWidth > x.bt.clientWidth + 1));
-  resta.forEach((x, i) => { if (tiraIco[i]) x.bt?.classList.add("semico"); });
-  // Palavra que não cabe inteira → uma linha só, com "…"
-  const volta = resta.map((x) => [x.cli, x.amb].filter((el): el is HTMLElement => Boolean(el && el.scrollWidth > el.clientWidth + 1)));
-  volta.forEach((l) => l.forEach((el) => el.classList.remove("wr")));
-  const lh = FS_BASE * 1.18;
-  for (const x of resta) {
-    x.over = x.sg.scrollHeight - x.sg.clientHeight;
-    x.nc = x.cli ? Math.round(x.cli.offsetHeight / lh) : 0;
-    x.na = x.amb ? Math.round(x.amb.offsetHeight / lh) : 0;
-  }
-  for (const x of resta) {
-    if ((x.over ?? 0) <= 1) continue;
-    let nc = x.nc ?? 0;
-    let na = x.na ?? 0;
-    let tirar = Math.ceil(((x.over ?? 0) - 1) / lh);
-    while (tirar > 0 && (nc > 1 || na > 1)) {
-      if (na >= nc && na > 1) na--; else nc--;
-      tirar--;
-    }
-    x.cli?.style.setProperty("--lc", String(Math.max(1, nc)));
-    x.amb?.style.setProperty("--lc", String(Math.max(1, na)));
-  }
-}
-
-// ── Um quadro (Montagem ou Customização + Flexíveis) ──
-const ROTULO: Record<Grupo, string> = { M: "Montagem", C: "Customização", F: "Flexíveis" };
-
-function Cabecalho({ c }: { c: Coluna }) {
-  let nome;
-  let titulo: string | undefined = c.ativo ? undefined : "Posto inativo (mostrado porque tem peça na agenda)";
-  if (c.tipo === "avulsas") {
-    nome = <>{c.nome}</>;
-    titulo = "Ambientes sem montagem e sem customização (lembretes no dia do prazo)";
-  } else if (c.tipo === "bancada" && c.pessoa == null) {
-    nome = <>{c.nome} <span className="oc">· nenhuma pessoa</span></>;
-  } else {
-    nome = <>{c.nome} - <span className="oc">{c.pessoa ?? "Vago"}</span></>;
-  }
-  const cls = `ph${c.grupo === "F" ? " flex" : ""}${c.grupo === "C" ? " cust" : ""}${c.vago ? " vago" : ""}${c.ativo ? "" : " inativo"}`;
-  return (
-    <div className={cls} title={titulo}>
-      <span className="nm">{nome}</span>
-      <span className="mt"><span>manhã</span><span>tarde</span></span>
-    </div>
-  );
-}
-
-interface QuadroProps {
-  colunas: Coluna[];
-  desenhos: Desenho[];
-  faixaMargem: Record<number, number[]>;
-  cal: Calendario;
-  hojeDia: number;
-  linhas: Linhas;
-  w: number;
-  selecionado: string | null;
-}
-
-function QuadroBase({ colunas, desenhos, faixaMargem, cal, hojeDia, linhas, w, selecionado }: QuadroProps) {
-  const pw = 4 * w + G;
-  const total = colunas.length * pw;
-
-  // Fundo (linhas dos dias): só muda com a agenda, o zoom ou as colunas
-  const fundo = useMemo(() => linhas.altura.map((h, d) => {
-    const info = infoDia(cal, d);
-    if (!info.util) {
-      return (
-        <div key={d} className="row off" style={{ height: h }}>
-          <div className="offband"><span>{info.motivo}</span></div>
-        </div>
-      );
-    }
-    return (
-      <div key={d} className={`row${d === hojeDia ? " today" : ""}${d < hojeDia ? " past" : ""}`} style={{ height: h }}>
-        {colunas.map((c) => <div key={c.chave} className={`pc${c.grupo === "F" ? " flex" : c.vago ? " vago" : ""}`} />)}
-      </div>
-    );
-  }), [linhas, cal, hojeDia, colunas]);
-
-  const indice = useMemo(() => new Map(colunas.map((c, i) => [c.chave, i])), [colunas]);
-
-  // Margem de segurança desenhada (faixa tracejada)
-  const faixas = useMemo(() => colunas.flatMap((c, pi) => {
-    if (c.tipo !== "fixo") return [];
-    return trechos(faixaMargem[c.postoId] ?? []).flatMap((r) => {
-      const topo = linhas.topo[r.dia];
-      const altura = linhas.altura[r.dia];
-      if (topo == null || altura == null) return [];
-      return [(
-        <div
-          key={`${c.chave}:${r.dia}`}
-          className="faixa"
-          style={{ left: pi * pw + r.q0 * w + 2, top: topo + 4, width: (r.q1 - r.q0 + 1) * w - 4, height: altura - 8 }}
-        >
-          {r.q1 - r.q0 >= 1 ? "margem" : ""}
-        </div>
-      )];
-    });
-  }), [colunas, faixaMargem, linhas, pw, w]);
-
-  // Grupos do cabeçalho (faixa com o nome do setor)
-  const grupos: { g: Grupo; l: Coluna[] }[] = [];
-  for (const c of colunas) {
-    const ult = grupos[grupos.length - 1];
-    if (ult && ult.g === c.grupo) ult.l.push(c); else grupos.push({ g: c.grupo, l: [c] });
-  }
-
-  return (
-    <div className="cv" style={{ width: total, "--w": `${w}px` } as CSSProperties}>
-      <div className="ghead" style={{ width: total }}>
-        {grupos.map((g, i) => (
-          <div key={`${g.g}:${i}`} className={`hgrp hg-${g.g}`} style={{ width: g.l.length * pw }}>
-            <div className="gband"><span>{ROTULO[g.g]}</span></div>
-            <div className="gposts">{g.l.map((c) => <Cabecalho key={c.chave} c={c} />)}</div>
-          </div>
-        ))}
-      </div>
-      <div className="rows" style={{ width: total, height: linhas.total }}>
-        {fundo}
-        <div className="ov" style={{ width: total, height: linhas.total }}>
-          {faixas}
-          {desenhos.map((b) => {
-            const pi = indice.get(b.coluna);
-            if (pi == null) return null;
-            return <BlocoAgenda key={b.id} desenho={b} indice={pi} w={w} pw={pw} linhas={linhas} selecionado={b.id === selecionado} />;
-          })}
-        </div>
-      </div>
-    </div>
-  );
-}
-const Quadro = memo(QuadroBase);
-
-// Coluna fixa dos dias (dia da semana, data, "hoje", facultativo)
-const ColunaDias = memo(function ColunaDias({ cal, hojeDia, linhas }: { cal: Calendario; hojeDia: number; linhas: Linhas }) {
-  return (
-    <div className="cv">
-      <div className="ghead"><div className="corner"><span className="lbl">Dia</span></div></div>
-      <div className="rows">
-        {linhas.altura.map((h, d) => {
-          const info = infoDia(cal, d);
-          if (!info.util) {
-            return (
-              <div key={d} className="row off" style={{ height: h }}>
-                <div className="dl"><span>{info.semana}</span><b>{info.dm}</b></div>
-              </div>
-            );
-          }
-          return (
-            <div key={d} className={`row${d === hojeDia ? " today" : ""}${d < hojeDia ? " past" : ""}`} style={{ height: h }}>
-              <div className="dl">
-                <span>{info.semana}</span>
-                <b>{info.dm}</b>
-                {d === hojeDia && <em>hoje</em>}
-                {info.facultativo && <i className="dtag fac" title="Ponto facultativo · dia normal de trabalho">{info.facultativo}</i>}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-});
-
 // Grade da Agenda: dois quadros (Montagem | Customização + Flexíveis) com coluna de dias fixa,
 // rolagem vertical junta, divisória arrastável e zoom 70–200%. Porta paneHTML/render do protótipo.
 export function AgendaGrade({ agenda, dados, selecionado, onSelecionar, onAbrirDetalhe, onPassarMouse }: Props) {
@@ -279,7 +59,10 @@ export function AgendaGrade({ agenda, dados, selecionado, onSelecionar, onAbrirD
   const [editandoZoom, setEditandoZoom] = useState(false);
 
   // Largura do quadro de Montagem (px); null = 62% do máximo
-  const divisoria = useRef<number | null>(lerNumero(CHAVE_DIVISORIA));
+  const [divisoriaSalva] = useState(() => lerNumero(CHAVE_DIVISORIA));
+  const divisoria = useRef<number | null>(divisoriaSalva);
+  // A pessoa já mexeu na divisória (neste navegador)? Se não, o padrão de 62% é recalculado a cada medida
+  const divisoriaDoUsuario = useRef(divisoriaSalva != null);
   const zoomRef = useRef(zoom);
   const topoAntes = useRef<number | null>(null);
   const anterior = useRef<{ cal: Calendario; linhas: Linhas } | null>(null);
@@ -342,7 +125,8 @@ export function AgendaGrade({ agenda, dados, selecionado, onSelecionar, onAbrirD
     const pm = paneMRef.current, pc = paneCRef.current;
     if (!pm || !pc) return;
     const mx = maxDivisoria();
-    if (divisoria.current == null) divisoria.current = Math.round(mx * 0.62);
+    // Enquanto a pessoa não mexeu, vale 62% do máximo (recalculado: a 1ª medida pode vir com largura 0)
+    if (!divisoriaDoUsuario.current || divisoria.current == null) divisoria.current = Math.round(mx * 0.62);
     pm.style.width = `${Math.max(0, Math.min(divisoria.current, mx))}px`;
     if (padRef.current) padRef.current.style.height = `${pc.offsetHeight - pc.clientHeight}px`;
   }, [w, largura, colunas, linhas, maxDivisoria]);
@@ -358,7 +142,7 @@ export function AgendaGrade({ agenda, dados, selecionado, onSelecionar, onAbrirD
     const atual = zoomRef.current;
     if (Math.abs(z - atual) < 0.001) return;
     topoAntes.current = paneCRef.current?.scrollTop ?? null;
-    if (divisoria.current != null) divisoria.current = Math.round((divisoria.current * z) / atual);
+    if (divisoriaDoUsuario.current && divisoria.current != null) divisoria.current =Math.round((divisoria.current * z) / atual);
     zoomRef.current = z;
     gravar(CHAVE_ZOOM, z);
     setZoom(z);
@@ -386,7 +170,9 @@ export function AgendaGrade({ agenda, dados, selecionado, onSelecionar, onAbrirD
     const naColunaDias = (e: WheelEvent) => {
       e.preventDefault();
       if (rodinhaZoom(e)) return;
-      pc.scrollTop += e.deltaY;
+      // deltaMode: 0 = px, 1 = linhas (≈16px), 2 = páginas (altura visível)
+      const fator = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? pc.clientHeight : 1;
+      pc.scrollTop += e.deltaY * fator;
     };
     const nosQuadros = (e: WheelEvent) => { rodinhaZoom(e); };
     dc.addEventListener("wheel", naColunaDias, { passive: false });
@@ -409,11 +195,19 @@ export function AgendaGrade({ agenda, dados, selecionado, onSelecionar, onAbrirD
       mudarZoom(1);
       return;
     }
-    cliqueZoom.current = window.setTimeout(() => { cliqueZoom.current = 0; setEditandoZoom(true); }, 260);
+    cliqueZoom.current = window.setTimeout(() => {
+      cliqueZoom.current = 0;
+      zoomFeito.current = false;
+      setEditandoZoom(true);
+    }, 260);
   };
   useEffect(() => () => clearTimeout(cliqueZoom.current), []);
 
+  // Aplica uma vez só: o Esc (ou o Enter) fecha o campo e o "blur" que vem depois não aplica de novo
+  const zoomFeito = useRef(false);
   const fecharEdicaoZoom = (texto: string | null) => {
+    if (zoomFeito.current) return;
+    zoomFeito.current = true;
     setEditandoZoom(false);
     if (texto == null) return;
     const v = parseFloat(texto.replace(",", "."));
@@ -429,7 +223,11 @@ export function AgendaGrade({ agenda, dados, selecionado, onSelecionar, onAbrirD
 
   // ── Divisória ──
   const arrasto = useRef<{ x: number; w: number } | null>(null);
-  const salvarDivisoria = () => { if (divisoria.current != null) gravar(CHAVE_DIVISORIA, divisoria.current); };
+  const salvarDivisoria = () => {
+    if (divisoria.current == null) return;
+    divisoriaDoUsuario.current = true;
+    gravar(CHAVE_DIVISORIA, divisoria.current);
+  };
   const aoApertarDivisoria = (e: PointerEvent<HTMLDivElement>) => {
     if (!paneMRef.current) return;
     arrasto.current = { x: e.clientX, w: paneMRef.current.offsetWidth };

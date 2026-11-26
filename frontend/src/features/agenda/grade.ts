@@ -285,7 +285,8 @@ export function montarDesenhos(agenda: Agenda, colunas: Coluna[]): Desenho[] {
     if (!existe.has(coluna)) continue;
     const cor: Cor = p.estado === 'concluido' ? 'conc' : p.estado === 'pausa' ? 'int' : 'and';
     const etiquetas: string[] = [];
-    if (p.setor === 'C' && p.partes.length === 1) etiquetas.push(p.partes[0] === 'paineis' ? 'PAINÉIS' : 'ACABAM.');
+    // Só a customização dividida (id "<O.C.>:C:<parte>") ganha a etiqueta da parte
+    if (p.setor === 'C' && p.id.split(':').length === 3 && p.partes.length === 1) etiquetas.push(p.partes[0] === 'paineis' ? 'PAINÉIS' : 'ACABAM.');
     if (p.estado === 'pausa') etiquetas.push('⏸ EM PAUSA');
     const t = texto(p.oc, p.setor, coluna, { agrupadas: agrupadas.get(p.id) ?? 0, etiquetas });
     if (p.estado === 'concluido') t.icones.unshift('conc');

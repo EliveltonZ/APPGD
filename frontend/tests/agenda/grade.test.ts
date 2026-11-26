@@ -119,7 +119,21 @@ test('desenhos: peça na Bancada vai para a subcoluna da pessoa e mostra "fora" 
   assert.ok(p);
   assert.equal(p.coluna, `${BANCADA}:4`);
   assert.ok(p.texto?.icones.includes('fora'));
-  assert.deepEqual(p.texto?.etiquetas, ['PAINÉIS']);
+  // Peça única (id "20:C") com só painéis começado: sem etiqueta de parte
+  assert.equal(p.id, '20:C');
+  assert.deepEqual(p.texto?.etiquetas, []);
+});
+
+test('desenhos: customização dividida entre postos ganha PAINÉIS / ACABAM.', () => {
+  const d = dados({
+    pedidos: [pedido(21, { paineis: ap('2026-11-25 08:00:00', null, 3), acabamento: ap('2026-11-25 08:00:00', null, 4) })],
+    estimativas: [est(21, 0, 2, 2)],
+  });
+  const ag = montarAgenda(d);
+  const { montagem, customizacao } = montarColunas(ag, d);
+  const ds = montarDesenhos(ag, [...montagem, ...customizacao]);
+  assert.deepEqual(ds.find((x) => x.id === '21:C:paineis')?.texto?.etiquetas, ['PAINÉIS']);
+  assert.deepEqual(ds.find((x) => x.id === '21:C:acabamento')?.texto?.etiquetas, ['ACABAM.']);
 });
 
 test('desenhos: pausa ganha etiqueta e a peça agrupada vira "+1" na que ocupa o ¼', () => {
