@@ -69,7 +69,7 @@ export function DicaBloco({ agenda, dados, ref }: Props) {
           <div className="tl">
             O.C. <b>{dica.oc}</b>{dica.contrato != null && <> - Contrato {dica.contrato}</>}
             {dica.setor && (
-              <> <i className="ico ico-fora tset" title={dica.setor === "M" ? "Bloco de montagem" : "Bloco de customização"}>{dica.setor}</i></>
+              <> <i className="ico ico-fora tset" title={dica.setor === "M" ? "Bloco de montagem" : dica.setor === "C" ? "Bloco de customização" : "Montagem + Customização no mesmo bloco"}>{dica.setor}</i></>
             )}
             {dica.fora && <> <span className="tfora">{dica.fora}</span></>}
           </div>
@@ -79,6 +79,12 @@ export function DicaBloco({ agenda, dados, ref }: Props) {
           {dica.chips.length > 0 && (
             <div className="tchips">
               {dica.chips.map((c) => <span key={c.texto} className={`tchip${c.cls === "late" ? " late" : ""}`}>{c.texto}</span>)}
+            </div>
+          )}
+          {dica.curtas && (
+            <div className="tcurtas">
+              <div className="tcurtas__t">Serviços curtos neste ¼:</div>
+              {dica.curtas.map((c) => <div key={c} className="tl">{c}</div>)}
             </div>
           )}
           {dica.pendencia && <div className="tpend"><b>⚠ Pendência</b> (expedição)</div>}

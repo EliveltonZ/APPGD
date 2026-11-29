@@ -67,7 +67,7 @@ export function DetalheBloco({ agenda, dados, id, podeEditar, onFechar, onAbrir,
       </>
     );
   } else if (det) {
-    conteudo = <Corpo det={det} podeEditar={podeEditar} onIrParaPar={irParaPar} onEditarEstimativa={onEditarEstimativa} />;
+    conteudo = <Corpo det={det} podeEditar={podeEditar} onAbrir={onAbrir} onIrParaPar={irParaPar} onEditarEstimativa={onEditarEstimativa} />;
   } else {
     conteudo = <p id="ag-det-titulo">Este bloco não está mais na agenda (os dados foram atualizados).</p>;
   }
@@ -83,9 +83,10 @@ export function DetalheBloco({ agenda, dados, id, podeEditar, onFechar, onAbrir,
   );
 }
 
-function Corpo({ det, podeEditar, onIrParaPar, onEditarEstimativa }: {
+function Corpo({ det, podeEditar, onAbrir, onIrParaPar, onEditarEstimativa }: {
   det: Detalhe;
   podeEditar: boolean;
+  onAbrir: (id: string) => void;
   onIrParaPar: (id: string) => void;
   onEditarEstimativa: (oc: number) => void;
 }) {
@@ -123,10 +124,18 @@ function Corpo({ det, podeEditar, onIrParaPar, onEditarEstimativa }: {
         <>
           <h3>Serviços curtos neste ¼</h3>
           <table className="ag-det__tab">
-            <thead><tr><th>O.C.</th><th>Quem</th><th>Início</th><th>Fim</th></tr></thead>
+            <thead><tr><th>O.C.</th><th>Ambiente</th><th>Serviço</th><th>Quem</th><th>Início</th><th>Fim</th><th /></tr></thead>
             <tbody>
               {det.agrupadas.map((a) => (
-                <tr key={`${a.oc}-${a.inicio}`}><td><b>{a.oc}</b></td><td>{a.quem}</td><td>{a.inicio}</td><td>{a.fim}</td></tr>
+                <tr key={a.id}>
+                  <td><b>{a.oc}</b></td>
+                  <td>{a.cliente && <>{a.cliente}<br /></>}<span className={a.cliente ? "muted" : undefined}>{a.ambiente}</span></td>
+                  <td>{a.servico}</td>
+                  <td>{a.quem}</td>
+                  <td>{a.inicio}</td>
+                  <td>{a.fim}</td>
+                  <td><button type="button" onClick={() => onAbrir(a.id)}>Ver detalhes</button></td>
+                </tr>
               ))}
             </tbody>
           </table>

@@ -5,6 +5,7 @@ import { montarAgenda } from '../../src/features/agenda/engine/montar.ts';
 import {
   acharItem, detalheDe, dicaDe, dias, durTxt, fmtData, fmtHorario, fmtSlot, lembretesDoDia, lerId, paresDe, postoTxt, servicos,
 } from '../../src/features/agenda/detalhe.ts';
+import { montarColunas, montarDesenhos } from '../../src/features/agenda/grade.ts';
 
 // Postos: 1 = M1 (Pessoa 1), 2 = M2 (vago), 3 = C1 (Pessoa 3), 4 = Bancada (Pessoa 5 e Pessoa 4), 5 = Sem Mont./Custom.
 const M1 = 1, M2 = 2, C1 = 3, BANCADA = 4, AVULSAS = 5;
@@ -160,7 +161,10 @@ test('detalhes: serviços curtos agrupados aparecem no bloco que os recebeu', ()
   });
   const ag = montarAgenda(d);
   const det = detalheDe(ag, d, '31:M');
-  assert.deepEqual(det?.agrupadas, [{ oc: 30, quem: 'Pessoa 1', inicio: 'sáb 21/11 às 09:00', fim: 'sáb 21/11 às 10:00' }]);
+  assert.deepEqual(det?.agrupadas, [{
+    id: '30:M', oc: 30, cliente: 'Cliente Teste 30', ambiente: 'Cozinha', servico: 'Montagem',
+    quem: 'Pessoa 1', inicio: 'sáb 21/11 às 09:00', fim: 'sáb 21/11 às 10:00',
+  }]);
   assert.equal(det?.pausa, true);
 });
 
@@ -204,4 +208,105 @@ test('lembretes: detalhes e lista do dia', () => {
   const dia = ag.cal.diaDe('2026-12-01');
   assert.deepEqual(lembretesDoDia(ag, dia).map((x) => x.id), ['av:40', 'av:41', 'av:42']);
   assert.equal(lembretesDoDia(ag, dia)[0].situacao, 'Em agenda');
+});
+
+// ── Montagem + customização no mesmo bloco ("M+C") e serviços curtos ──
+const colunasDe = (ag: ReturnType<typeof montarAgenda>, d: DadosAgenda) => {
+  const c = montarColunas(ag, d);
+  return [...c.montagem, ...c.customizacao];
+};
+
+test('M+C: mesma pessoa, mesmo posto e mesmo ¼ → um bloco só, estimativa somada, sem "+1" e sem ✓', () => {
+  const ini = '2026-11-23 10:12:00', fim = '2026-11-24 13:28:00';
+  const d = dados({
+    pedidos: [pedido(50, { montagem: ap(ini, fim, 1), acabamento: ap(ini, fim, 1) })],
+    estimativas: [est(50, 4, 0, 2)],
+  });
+  const ag = montarAgenda(d);
+  const doPedido = ag.pecas.filter((p) => p.oc === 50);
+  assert.equal(doPedido.length, 1);
+  const p = doPedido[0];
+  assert.equal(p.id, '50:MC');
+  assert.equal(p.ambos, true);
+  assert.equal(p.setor, 'M');
+  assert.deepEqual(p.partes, ['montagem', 'acabamento']);
+  assert.equal(p.estado, 'concluido');
+  assert.equal(p.estimativa, 6);
+  assert.equal(servicos(ag, 50), 'Montagem + Customização');
+
+  const dica = dicaDe(ag, d, '50:MC');
+  assert.equal(dica?.titulo, 'Montagem + Customização');
+  assert.equal(dica?.setor, 'M+C');
+  assert.equal(dica?.fora, null);
+  assert.equal(detalheDe(ag, d, '50:MC')?.eyebrow, 'Montagem + Customização (mesmo bloco)');
+
+  const desenho = montarDesenhos(ag, colunasDe(ag, d)).find((x) => x.id === '50:MC');
+  assert.deepEqual(desenho?.texto?.icones, ['mc']);
+  assert.equal(desenho?.texto?.agrupadas, 0);
+});
+
+test('M+C: só termina quando as duas partes têm fim', () => {
+  const ini = '2026-11-24 08:00:00';
+  const d = dados({
+    pedidos: [pedido(52, { montagem: ap(ini, '2026-11-24 15:00:00', 1), acabamento: ap(ini, null, 1) })],
+    estimativas: [est(52, 4, 0, 4)],
+  });
+  const p = montarAgenda(d).pecas.find((x) => x.oc === 52);
+  assert.equal(p?.id, '52:MC');
+  assert.equal(p?.estado, 'andamento');
+});
+
+test('M+C: começos em ¼ diferentes continuam dois blocos em sequência', () => {
+  const d = dados({
+    pedidos: [pedido(51, { montagem: ap('2026-11-24 08:00:00', '2026-11-24 11:00:00', 1), acabamento: ap('2026-11-24 13:30:00', null, 1) })],
+    estimativas: [est(51, 2, 0, 2)],
+  });
+  const ids = montarAgenda(d).pecas.filter((x) => x.oc === 51).map((x) => x.id).sort();
+  assert.deepEqual(ids, ['51:C', '51:M']);
+});
+
+test('bloco concluído não ganha ícone ✓ (fica só na caixa do mouse e nos detalhes)', () => {
+  const d = dados({
+    pedidos: [pedido(53, { montagem: ap('2026-11-23 08:00:00', '2026-11-23 16:00:00', 1) })],
+    estimativas: [est(53, 4)],
+  });
+  const ag = montarAgenda(d);
+  const desenho = montarDesenhos(ag, colunasDe(ag, d)).find((x) => x.id === '53:M');
+  assert.equal(desenho?.cor, 'conc');
+  assert.deepEqual(desenho?.texto?.icones, []);
+  assert.match(dicaDe(ag, d, '53:M')?.chips[0].texto ?? '', /Concluído/);
+});
+
+test('serviços curtos: caixa do mouse lista O.C., cliente diferente, ambiente e serviço; detalhes da curta abrem sem erro', () => {
+  const d = dados({
+    pedidos: [
+      pedido(33, { paineis: ap('2026-11-16 08:00:00', null, 3) }),
+      pedido(30, { ambiente: 'Banheiro', numproj: '02/03', montagem: ap('2026-11-21 09:00:00', '2026-11-21 10:00:00', 1) }),
+      pedido(31, { montagem: ap('2026-11-23 07:40:00', null, 1) }),
+      pedido(32, { montagem: ap('2026-11-24 08:00:00', null, 1) }),
+    ],
+    estimativas: [est(30, 1), est(31, 4), est(32, 4), est(33, 0, 2)],
+  });
+  const ag = montarAgenda(d);
+  assert.deepEqual(dicaDe(ag, d, '31:M')?.curtas, ['+ 30 · Cliente Teste 30 · Banheiro · 02/03 (Montagem)']);
+  const det = detalheDe(ag, d, '30:M');
+  assert.match(det?.texto ?? '', /dentro do bloco da O\.C\. 31/);
+  assert.ok(det?.linhas.some((l) => l.rotulo === 'Término'));
+});
+
+test('serviços curtos: mesmo cliente não se repete; mais de 3 vira "e mais N"', () => {
+  const curta = (oc: number, h: string) => pedido(oc, { cliente: 'Cliente Igual', montagem: ap(`2026-11-24 ${h}`, `2026-11-24 ${h}`, 1) });
+  const d = dados({
+    pedidos: [
+      curta(60, '08:00:00'), curta(61, '08:10:00'), curta(62, '08:20:00'), curta(63, '08:30:00'),
+      pedido(64, { cliente: 'Cliente Igual', montagem: ap('2026-11-24 08:40:00', null, 1) }),
+    ],
+    estimativas: [est(64, 4)],
+  });
+  const ag = montarAgenda(d);
+  assert.deepEqual(dicaDe(ag, d, '64:M')?.curtas, [
+    '+ 60 · Cozinha (Montagem)', '+ 61 · Cozinha (Montagem)', '+ 62 · Cozinha (Montagem)', 'e mais 1',
+  ]);
+  assert.equal(detalheDe(ag, d, '64:M')?.agrupadas.length, 4);
+  assert.equal(detalheDe(ag, d, '64:M')?.agrupadas[0].cliente, null);
 });

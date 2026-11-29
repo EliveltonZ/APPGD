@@ -31,6 +31,11 @@ export interface Peca {
    * para a grade mostrar "+1" dentro dela.
    */
   agrupadaEm?: string;
+  /**
+   * Montagem e customização da mesma O.C. num bloco só ("M+C"): a mesma pessoa, no mesmo
+   * posto, começou as duas no mesmo ¼. O setor é o do quadro onde o bloco fica.
+   */
+  ambos?: boolean;
 }
 
 /**
@@ -73,6 +78,31 @@ interface Bruta {
   /** Slot logo depois do fim apontado (exclusivo), ou null se ainda não terminou. */
   fimAte: number | null;
   estimativa: number | null;
+  ambos?: boolean;
+}
+
+// Montagem e customização da mesma O.C., pela mesma pessoa, no mesmo posto e começadas no
+// mesmo ¼, viram um bloco só ("M+C"). A pessoa faz uma depois da outra: a estimativa é a soma
+// e o bloco só termina quando as duas tiverem fim.
+function juntarMesmaOC(brutas: Bruta[]): Bruta[] {
+  const usadas = new Set<Bruta>();
+  const juntas: Bruta[] = [];
+  for (const m of brutas) {
+    if (m.setor !== 'M') continue;
+    const c = brutas.find((x) => x.setor === 'C' && !usadas.has(x) && x.oc === m.oc
+      && x.posto.id === m.posto.id && x.usuarioId === m.usuarioId && x.ini === m.ini);
+    if (!c) continue;
+    usadas.add(m);
+    usadas.add(c);
+    juntas.push({
+      id: `${m.oc}:MC`, oc: m.oc, setor: m.posto.setor === 'C' ? 'C' : 'M', partes: [...m.partes, ...c.partes],
+      posto: m.posto, usuarioId: m.usuarioId, ini: m.ini, inicioTxt: m.inicioTxt < c.inicioTxt ? m.inicioTxt : c.inicioTxt,
+      fimAte: m.fimAte != null && c.fimAte != null ? Math.max(m.fimAte, c.fimAte) : null,
+      estimativa: m.estimativa == null && c.estimativa == null ? null : (m.estimativa ?? 0) + (c.estimativa ?? 0),
+      ambos: true,
+    });
+  }
+  return [...brutas.filter((b) => !usadas.has(b)), ...juntas];
 }
 
 // Como cada etapa iniciada foi classificada
@@ -203,7 +233,7 @@ export function lerApontamentos(dados: DadosAgenda, cal: Calendario): ResultadoA
   };
 
   const grupos = new Map<string, Bruta[]>();
-  for (const b of brutas) {
+  for (const b of juntarMesmaOC(brutas)) {
     const chave = b.posto.tipo === 'bancada' ? `${b.posto.id}:${b.usuarioId}` : `${b.posto.id}`;
     const g = grupos.get(chave);
     if (g) g.push(b); else grupos.set(chave, [b]);
@@ -214,7 +244,7 @@ export function lerApontamentos(dados: DadosAgenda, cal: Calendario): ResultadoA
 
   const pecas: Peca[] = [];
   const foraDaJanela = (b: Bruta) => {
-    for (const p of b.partes) aConferir.push({ oc: b.oc, setor: b.setor, parte: p.parte, usuarioId: b.usuarioId, inicio: p.inicio, motivo: 'fora-da-janela' });
+    for (const p of b.partes) aConferir.push({ oc: b.oc, setor: p.parte === 'montagem' ? 'M' : 'C', parte: p.parte, usuarioId: b.usuarioId, inicio: p.inicio, motivo: 'fora-da-janela' });
   };
   for (const lista of grupos.values()) {
     lista.sort((x, y) => x.ini - y.ini || (x.inicioTxt < y.inicioTxt ? -1 : x.inicioTxt > y.inicioTxt ? 1 : 0) || x.oc - y.oc);
@@ -260,6 +290,7 @@ export function lerApontamentos(dados: DadosAgenda, cal: Calendario): ResultadoA
       return {
         id: b.id, oc: b.oc, setor: b.setor, partes: b.partes.map((p) => p.parte), postoId: b.posto.id,
         usuarioId: b.usuarioId, inicio: de, slots, estado, estimativa: b.estimativa, realizado, estourou,
+        ...(b.ambos ? { ambos: true } : {}),
       };
     });
 

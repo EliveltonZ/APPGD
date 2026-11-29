@@ -17,10 +17,10 @@ interface Props {
 
 // Ícones da 1ª linha (somem se não couberem ao lado da O.C.)
 const ICONE: Record<Icone, [string, string]> = {
-  conc: ["✓", "Concluído"],
   par: ["⇄", "Tem bloco no outro setor"],
   fora: ["C", "Customização fora do quadro de customização"],
   foraM: ["M", "Montagem fora do quadro de montagem"],
+  mc: ["M+C", "Montagem + Customização no mesmo bloco"],
 };
 
 function Calendario() {

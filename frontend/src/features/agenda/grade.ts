@@ -202,7 +202,7 @@ export function trechoDoTexto(t: Trecho[]): number {
 
 // ── Blocos desenhados ──
 export type Cor = 'agenda' | 'prod' | 'pronto' | 'and' | 'int' | 'conc';
-export type Icone = 'fora' | 'foraM' | 'par' | 'conc';
+export type Icone = 'fora' | 'foraM' | 'par' | 'mc';
 
 export interface TextoBloco {
   oc: number;
@@ -328,8 +328,11 @@ export function montarDesenhos(agenda: Agenda, colunas: Coluna[]): Desenho[] {
     // Só a customização dividida (id "<O.C.>:C:<parte>") ganha a etiqueta da parte
     if (p.setor === 'C' && p.id.split(':').length === 3 && p.partes.length === 1) etiquetas.push(p.partes[0] === 'paineis' ? 'PAINÉIS' : 'ACABAM.');
     if (p.estado === 'pausa') etiquetas.push('⏸ EM PAUSA');
-    const t = texto(p.oc, p.setor, coluna, { agrupadas: agrupadas.get(p.id) ?? 0, etiquetas });
-    if (p.estado === 'concluido') t.icones.unshift('conc');
+    // Montagem + customização no mesmo bloco: só o "M+C" (não está "fora" do quadro e não tem par).
+    // Concluído não ganha ícone: a cor já diz, e o texto fica na caixa do mouse e nos detalhes (protótipo).
+    const t = p.ambos
+      ? texto(p.oc, null, coluna, { agrupadas: agrupadas.get(p.id) ?? 0, etiquetas, icones: ['mc'] })
+      : texto(p.oc, p.setor, coluna, { agrupadas: agrupadas.get(p.id) ?? 0, etiquetas });
     // "Passa do prazo" é sobre o fim previsto: peça concluída não pulsa (regra única do engine)
     const atrasado = pecaAtrasada(p, prazoDia(p.oc));
     out.push({ id: p.id, tipo: 'peca', coluna, slots: p.slots, cor, atrasado, fila: false, texto: t });

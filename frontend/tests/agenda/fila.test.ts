@@ -210,10 +210,10 @@ test('9. montarAgenda: sem estimativa fora da fila; 0/0/0 vira lembrete no dia d
     { oc: 23, dia: a.cal.diaDe('2026-12-11'), concluido: true, atrasado: false },
   ]);
   assert.equal(a.pedidos.get(22)?.oc, 22);
-  // Janela começa hoje (nenhuma peça aberta) e "último dia" = maior dia usado + 7
-  assert.equal(a.cal.inicio, '2026-11-25');
+  // Janela começa 10 dias antes de hoje (nenhuma peça aberta antes) e "último dia" = maior dia usado + 7
+  assert.equal(a.cal.inicio, '2026-11-15');
   assert.equal(a.cal.nDias, 400);
-  assert.equal(a.hojeDia, 0);
+  assert.equal(a.hojeDia, 10);
   assert.equal(a.ultimoDia, a.cal.diaDe('2026-12-11') + 7);
 });
 
@@ -297,7 +297,7 @@ test('13. lembretes: prazo no sábado → sexta; vencido sem conclusão → hoje
   const avulsa = ap('2026-11-17 10:00:00', '2026-11-17 10:00:00', null);
   const a = montarAgenda(dados({
     pedidos: [
-      pedido(1, { montagem: ap('2026-11-16 07:30:00', null, 1) }), // abre a janela em 16/11
+      pedido(1, { montagem: ap('2026-11-12 07:30:00', null, 1) }), // abre a janela em 12/11 (antes dos 10 dias)
       pedido(30, { prazo: '2026-12-12' }), // sábado
       pedido(31, { prazo: '2026-11-18' }), // vencido, não concluído
       pedido(32, { prazo: '2026-11-18', montagem: avulsa }), // vencido, concluído
@@ -305,7 +305,7 @@ test('13. lembretes: prazo no sábado → sexta; vencido sem conclusão → hoje
     ],
     estimativas: [est(1, 4), est(30, 0, 0, 0), est(31, 0, 0, 0), est(32, 0, 0, 0), est(33, 0, 0, 0)],
   }));
-  assert.equal(a.cal.inicio, '2026-11-16');
+  assert.equal(a.cal.inicio, '2026-11-12');
   assert.deepEqual(a.lembretes, [
     { oc: 30, dia: a.cal.diaDe('2026-12-11'), concluido: false, atrasado: false },
     { oc: 31, dia: a.hojeDia, concluido: false, atrasado: true },

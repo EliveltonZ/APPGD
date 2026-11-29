@@ -173,7 +173,7 @@ function pecaAtrasada(agenda: Pick<Agenda, 'cal' | 'pedidos'>, p: Peca): boolean
 /** "Montagem + Customização", "Só Montagem", "Só Customização" ou "Sem Mont./Custom.". */
 export function servicos(agenda: Pick<Agenda, 'pecas' | 'fila' | 'semPosto'>, oc: number): string {
   const tem = (s: 'M' | 'C') =>
-    agenda.pecas.some((p) => p.oc === oc && p.setor === s) || [...agenda.fila, ...agenda.semPosto].some((b) => b.oc === oc && b.setor === s);
+    agenda.pecas.some((p) => p.oc === oc && (p.setor === s || p.ambos)) || [...agenda.fila, ...agenda.semPosto].some((b) => b.oc === oc && b.setor === s);
   const m = tem('M');
   const c = tem('C');
   return m && c ? 'Montagem + Customização' : c ? 'Só Customização' : m ? 'Só Montagem' : 'Sem Mont./Custom.';
@@ -203,6 +203,17 @@ function parInfo(agenda: Agenda, id: string): ParInfo | null {
 }
 
 const nomeSetor = (s: 'M' | 'C') => (s === 'M' ? 'Montagem' : 'Customização');
+const servicoDa = (p: Peca): string => (p.ambos ? 'Montagem + Customização' : nomeSetor(p.setor));
+
+// Último ¼ da peça na grade. Peça agrupada (sem quartos próprios) fica no ¼ do seu início.
+const ultimoSlot = (p: Peca): number => (p.slots.length ? ultimo(p.slots) : p.inicio);
+
+/** Peças curtas que começaram no mesmo ¼ e ficaram dentro deste bloco ("+N"). */
+const agrupadasEm = (agenda: Pick<Agenda, 'pecas'>, id: string): Peca[] =>
+  agenda.pecas.filter((x) => x.agrupadaEm === id && !x.slots.length);
+
+/** Até 3 linhas na caixa do mouse ("+ O.C. · ambiente · serviço"); depois, "e mais N". */
+export const MAX_CURTAS_DICA = 3;
 
 // ── Caixa ao passar o mouse ──
 export interface Dica {
@@ -212,8 +223,10 @@ export interface Dica {
   texto?: string;
   oc?: number;
   contrato?: number | null;
-  /** Ícone M/C do setor deste bloco (null = não mostra). */
-  setor?: 'M' | 'C' | null;
+  /** Ícone M/C (ou M+C) do setor deste bloco (null = não mostra). */
+  setor?: 'M' | 'C' | 'M+C' | null;
+  /** Serviços curtos escondidos neste bloco ("+N"), uma linha por O.C. */
+  curtas?: string[];
   /** "em posto de customização" etc. quando o bloco está no quadro do outro setor. */
   fora?: string | null;
   cliente?: string;
@@ -234,8 +247,9 @@ export function dicaDe(agenda: Agenda, dados: Dados, id: string): Dica | null {
   const ped = agenda.pedidos.get(oc);
   const chips: Chip[] = [];
   let titulo = 'Sem Mont./Custom.';
-  let setor: 'M' | 'C' | null = null;
+  let setor: Dica['setor'] = null;
   let fora: string | null = null;
+  let curtas: string[] | undefined;
 
   if (it.tipo === 'lembrete') {
     const lm = it.lembrete;
@@ -259,10 +273,27 @@ export function dicaDe(agenda: Agenda, dados: Dados, id: string): Dica | null {
       chips.push({ texto: `⇄ ${nomeSetor(pi.setor)}: ${pp ? pp.nome : 'a conferir'}, ${diaMes(agenda.cal.data(Math.floor(pi.slot / Q)))}` });
     }
     titulo = servicos(agenda, oc);
-    const pp = postoId != null ? dados.postos.find((x) => x.id === postoId) : undefined;
-    const ehFora = Boolean(pp && pp.setor !== s);
-    if (ehFora && pp) fora = pp.setor === 'F' ? `em posto flexível (${pp.nome})` : s === 'M' ? 'em posto de customização' : 'em posto de montagem';
-    if (ehFora || titulo === 'Montagem + Customização') setor = s;
+    if (it.tipo === 'peca' && it.peca.ambos) {
+      // Montagem e customização no mesmo bloco: não está "fora" de quadro nenhum
+      setor = 'M+C';
+    } else {
+      const pp = postoId != null ? dados.postos.find((x) => x.id === postoId) : undefined;
+      const ehFora = Boolean(pp && pp.setor !== s);
+      if (ehFora && pp) fora = pp.setor === 'F' ? `em posto flexível (${pp.nome})` : s === 'M' ? 'em posto de customização' : 'em posto de montagem';
+      if (ehFora || titulo === 'Montagem + Customização') setor = s;
+    }
+    if (it.tipo === 'peca') {
+      const lista = agrupadasEm(agenda, it.peca.id);
+      if (lista.length) {
+        curtas = lista.slice(0, MAX_CURTAS_DICA).map((x) => {
+          const px = agenda.pedidos.get(x.oc);
+          const amb = [px?.ambiente ?? '', px?.numproj?.trim() ?? ''].filter(Boolean).join(' · ');
+          const cli = px?.cliente && px.cliente !== ped?.cliente ? `${px.cliente} · ` : '';
+          return `+ ${x.oc} · ${cli}${amb || 'sem ambiente'} (${servicoDa(x)})`;
+        });
+        if (lista.length > MAX_CURTAS_DICA) curtas.push(`e mais ${lista.length - MAX_CURTAS_DICA}`);
+      }
+    }
   }
 
   const prazo = ped?.prazo ? `Prazo ${diaMes(ped.prazo)}` : 'Sem prazo';
@@ -276,6 +307,7 @@ export function dicaDe(agenda: Agenda, dados: Dados, id: string): Dica | null {
     ambiente: [ped?.ambiente ?? '', ped?.numproj?.trim() ?? ''].filter(Boolean).join(' · '),
     prazoLote: ped?.lote != null ? `${prazo} · L${ped.lote}` : prazo,
     chips,
+    ...(curtas ? { curtas } : {}),
     pendencia: Boolean(ped?.pendencia),
     rodape: '2 cliques: detalhes',
   };
@@ -292,7 +324,15 @@ export interface Linha {
 }
 
 export interface Agrupada {
+  /** Peca.id (para abrir os detalhes dela). */
+  id: string;
   oc: number;
+  /** Cliente só quando é diferente do cliente do bloco. */
+  cliente: string | null;
+  /** "Cozinha · 02/03". */
+  ambiente: string;
+  /** "Montagem", "Customização" ou "Montagem + Customização". */
+  servico: string;
   quem: string;
   inicio: string;
   fim: string;
@@ -364,7 +404,9 @@ export function detalheDe(agenda: Agenda, dados: Dados, id: string): Detalhe | n
   }
 
   const setor = it.tipo === 'peca' ? it.peca.setor : it.bloco.setor;
-  base.eyebrow = setor === 'C' ? 'Customização (painéis + acabamento)' : 'Montagem / separação';
+  base.eyebrow = it.tipo === 'peca' && it.peca.ambos
+    ? 'Montagem + Customização (mesmo bloco)'
+    : setor === 'C' ? 'Customização (painéis + acabamento)' : 'Montagem / separação';
 
   if (it.tipo === 'fila') {
     const b = it.bloco;
@@ -387,9 +429,9 @@ export function detalheDe(agenda: Agenda, dados: Dados, id: string): Detalhe | n
     const quem = quemApontou(dados, ped, p);
     const h = horariosApontados(ped, p);
     let termino: string;
-    if (p.estado === 'concluido') termino = h.fim ? fmtHorario(h.fim) : fmtSlot(agenda.cal, ultimo(p.slots));
-    else if (p.estado === 'pausa') termino = `parou em ${fmtSlot(agenda.cal, ultimo(p.slots))}, quando outro bloco começou no posto`;
-    else termino = p.estourou ? 'sem término previsto' : `previsto ${fmtSlot(agenda.cal, ultimo(p.slots))}`;
+    if (p.estado === 'concluido') termino = h.fim ? fmtHorario(h.fim) : fmtSlot(agenda.cal, ultimoSlot(p));
+    else if (p.estado === 'pausa') termino = `parou em ${fmtSlot(agenda.cal, ultimoSlot(p))}, quando outro bloco começou no posto`;
+    else termino = p.estourou ? 'sem término previsto' : `previsto ${fmtSlot(agenda.cal, ultimoSlot(p))}`;
     base.linhas.push(
       quem.length ? { rotulo: 'Apontado por', valor: quem.join(', '), destaque: true } : { rotulo: 'Apontado por', valor: 'sem funcionário', apagado: true },
       { rotulo: 'Posto', valor: postoTxt(dados, p.postoId, p.usuarioId) },
@@ -399,12 +441,26 @@ export function detalheDe(agenda: Agenda, dados: Dados, id: string): Detalhe | n
     );
     base.pausa = p.estado === 'pausa';
     if (p.estado === 'andamento' && p.estourou) base.estourou = `Estimativa: ${durTxt(p.estimativa)} · Realizado: ${durTxt(p.realizado)}.`;
+    // Peça agrupada (aberta pelo "Ver detalhes" da tabela): diz em qual bloco ela aparece
+    if (p.agrupadaEm && !p.slots.length) {
+      const host = agenda.pecas.find((x) => x.id === p.agrupadaEm);
+      if (host) base.texto = `Serviço curto: começou no mesmo ¼ de outro serviço do posto e aparece dentro do bloco da O.C. ${host.oc} (o "+N").`;
+    }
     // Serviços curtos que começaram no mesmo ¼ e ficaram dentro deste bloco
-    base.agrupadas = agenda.pecas.filter((x) => x.agrupadaEm === p.id).map((x) => {
+    base.agrupadas = agrupadasEm(agenda, p.id).map((x) => {
       const px = agenda.pedidos.get(x.oc);
       const hx = horariosApontados(px, x);
       const qx = quemApontou(dados, px, x);
-      return { oc: x.oc, quem: qx.length ? qx.join(', ') : 'sem funcionário', inicio: hx.inicio ? fmtHorario(hx.inicio) : '—', fim: hx.fim ? fmtHorario(hx.fim) : '—' };
+      return {
+        id: x.id,
+        oc: x.oc,
+        cliente: px?.cliente && px.cliente !== ped?.cliente ? px.cliente : null,
+        ambiente: [px?.ambiente ?? '', px?.numproj?.trim() ?? ''].filter(Boolean).join(' · ') || '—',
+        servico: servicoDa(x),
+        quem: qx.length ? qx.join(', ') : 'sem funcionário',
+        inicio: hx.inicio ? fmtHorario(hx.inicio) : '—',
+        fim: hx.fim ? fmtHorario(hx.fim) : '—',
+      };
     });
   }
 

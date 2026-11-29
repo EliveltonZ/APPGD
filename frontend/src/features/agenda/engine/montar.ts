@@ -15,13 +15,16 @@ export type { Agenda, BlocoFila, EstadoFila, Lembrete } from './fila.ts';
 const N_DIAS = 400;
 /** A janela volta no máximo este número de dias antes de hoje. */
 const MAX_DIAS_ATRAS = 30;
+/** Histórico que a agenda sempre mostra antes de hoje (como no protótipo: hoje = dia 10). */
+const DIAS_DE_HISTORICO = 10;
 
-// Início da janela: hoje, ou o início mais antigo de peça ainda aberta (andamento/pausa),
-// limitado a 30 dias antes de hoje. Calculado direto dos dados, porque a leitura dos
-// apontamentos já precisa do calendário pronto. Registros sem responsável não viram peça.
+// Início da janela: 10 dias antes de hoje, ou o início mais antigo de peça ainda aberta
+// (andamento/pausa) se for antes disso, limitado a 30 dias antes de hoje. Calculado direto dos
+// dados, porque a leitura dos apontamentos já precisa do calendário pronto. Registros sem
+// responsável não viram peça.
 function inicioDaJanela(dados: DadosAgenda, hoje: string): string {
   const limite = somarDias(hoje, -MAX_DIAS_ATRAS);
-  let inicio = hoje;
+  let inicio = somarDias(hoje, -DIAS_DE_HISTORICO);
   for (const p of dados.pedidos) {
     for (const a of [p.montagem, p.paineis, p.acabamento]) {
       if (a.inicio == null || a.fim != null || a.resp == null) continue;
