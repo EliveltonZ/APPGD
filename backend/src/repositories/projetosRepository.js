@@ -27,7 +27,9 @@ async function _salvarEquipePecas(ordemdecompra, equipe, pecas, t) {
 
   if (Array.isArray(pecas)) {
     for (const p of pecas) {
-      if (!p.id_falha || Number(p.id_falha) === 0)
+      // codigo 0 em tblFalhas é uma opção real ("não está na lista") —
+      // não pode ser tratado como "nada selecionado".
+      if (p.id_falha === null || p.id_falha === undefined || p.id_falha === '')
         throw new Error(`Peça "${p.peca ?? 'sem nome'}" não possui tipo de falha informado.`);
       await Pecas.create({
         idAssistencia: oc,
