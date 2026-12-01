@@ -28,10 +28,10 @@ async function fetchAssistData(id: string): Promise<AssistData> {
   return {
     numSolicitacao: String(r.solicitacao ?? ""),
     numContrato: String(r.contrato ?? ""),
-    // "0" significa sem lote vinculado — mesma coisa que vazio, não deve
-    // imprimir "0" na capa.
+    // "0" significa sem lote/pedido vinculado — mesma coisa que vazio,
+    // não deve imprimir "0" na capa.
     corte: r.corte ? String(r.corte) : "",
-    pedido: String(r.pedido ?? ""),
+    pedido: r.pedido ? String(r.pedido) : "",
     cliente: String(r.cliente ?? ""),
     ambiente: String(r.ambiente ?? ""),
     montador: String(r.montador ?? ""),
