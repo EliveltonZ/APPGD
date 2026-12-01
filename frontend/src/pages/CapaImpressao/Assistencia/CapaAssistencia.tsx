@@ -6,7 +6,7 @@ import { fmtDateTime } from "../../../utils/dateUtils";
 import "./CapaAssistencia.css";
 import { B } from "./constants";
 import type { AssistData, Peca } from "./types";
-import { PecaItem } from "./itensParts";
+import { PecaItem, PartsTableHeader } from "./itensParts";
 import { StageRow } from "./StageRow";
 import { ClienteBlock } from "./ClienteBlock";
 import { HeaderImg } from "./HeaderPrincipal";
@@ -92,6 +92,7 @@ function CapaAssistencia({ data, pecas }: { data: AssistData; pecas: Peca[] }) {
         className="div-parts"
         style={{ marginTop: 10, padding: 10, border: B }}
       >
+        <PartsTableHeader />
         {pecas.map((p) => (
           <PecaItem key={p.codigo} peca={p} />
         ))}
@@ -106,6 +107,7 @@ function CapaAssistencia({ data, pecas }: { data: AssistData; pecas: Peca[] }) {
         className="div-parts"
         style={{ marginTop: 10, padding: 10, border: B }}
       >
+        <PartsTableHeader />
         {pecas.map((p) => (
           <PecaItem key={`2-${p.codigo}`} peca={p} />
         ))}
