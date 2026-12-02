@@ -36,11 +36,12 @@ function inicioDaJanela(dados: DadosAgenda, hoje: string): string {
 }
 
 /**
- * Pedido com as três partes concluídas (montagem, painéis e acabamento com fim apontado).
- * Parte não iniciada conta como pendente: ainda pode precisar de estimativa.
+ * Pedido que já tem montagem, painéis ou acabamento apontado: está em produção e aparece
+ * como bloco na grade (a estimativa que faltar é feita pelo "Editar estimativa" do bloco).
+ * Muitos pedidos não têm painéis, então esperar as três partes terminadas não serve.
  */
-export const jaConcluido = (p: PedidoAgenda): boolean =>
-  p.montagem.fim != null && p.paineis.fim != null && p.acabamento.fim != null;
+export const jaIniciado = (p: PedidoAgenda): boolean =>
+  p.montagem.inicio != null || p.paineis.inicio != null || p.acabamento.inicio != null;
 
 // Dia do calendário do prazo do pedido (null se não tem prazo)
 function prazoDiaDe(dados: DadosAgenda, cal: Calendario, oc: number): number | null {
@@ -67,10 +68,13 @@ export function montarAgenda(dados: DadosAgenda): Agenda {
     const e = estPorOc.get(ped.oc);
     // Pedido marcado como Pronto (ex.: embalado aguardando pagamento para entregar) não precisa de estimativa
     if (ped.pronto && (!e || semValor(e))) continue;
-    if (ped.prazo == null) { semEstimativa.push({ oc: ped.oc, semPrazo: true }); continue; }
+    if (ped.prazo == null) {
+      if (!jaIniciado(ped)) semEstimativa.push({ oc: ped.oc, semPrazo: true });
+      continue;
+    }
     if (!e || semValor(e)) {
-      // Trabalho já terminado (montagem, painéis e acabamento com fim) não precisa de estimativa
-      if (!jaConcluido(ped)) semEstimativa.push({ oc: ped.oc, semPrazo: false });
+      // Sem estimativa = só pedidos ainda não começados (nada de montagem, painéis ou acabamento apontado)
+      if (!jaIniciado(ped)) semEstimativa.push({ oc: ped.oc, semPrazo: false });
       continue;
     }
     if ((e.montagem ?? 0) <= 0 && (e.paineis ?? 0) <= 0 && (e.acabamento ?? 0) <= 0) {

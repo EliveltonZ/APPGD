@@ -38,7 +38,7 @@ export function ModalSemEstimativa({ agenda, dados, podeEditar, onFechar, onSalv
       </p>
       <table className="sem-est">
         <thead>
-          <tr><th>O.C.</th><th>Cliente · ambiente</th><th>Prazo</th><th>Montagem</th><th>Customização</th><th /></tr>
+          <tr><th>O.C.</th><th>Cliente · ambiente</th><th>Prazo</th><th>Montagem</th><th>Painéis</th><th>Acabam.</th><th /></tr>
         </thead>
         <tbody>
           {linhas.map((l) => (
@@ -68,11 +68,13 @@ export function ModalSemEstimativa({ agenda, dados, podeEditar, onFechar, onSalv
 }
 
 /** Campo de tempo em dias (de ¼ em ¼), igual nas duas janelas de estimativa. */
-export function CampoDias({ campo, rotulo, est, desativado }: {
+export function CampoDias({ campo, rotulo, est, desativado, semRotulo }: {
   campo: CampoEstimativa;
   rotulo: string;
   est: EstadoEstimativa;
   desativado: boolean;
+  /** Sem o nome em cima do campo (lista Sem estimativa: o nome fica no cabeçalho da tabela). */
+  semRotulo?: boolean;
 }) {
   const erro = est.erros[campo];
   // ▲▼ e setas do teclado: ¼ de dia por vez
@@ -82,12 +84,13 @@ export function CampoDias({ campo, rotulo, est, desativado }: {
   };
   return (
     <label>
-      {rotulo}
+      {!semRotulo && rotulo}
       <span className="dias">
         <input
           type="text"
           inputMode="decimal"
           autoComplete="off"
+          aria-label={semRotulo ? rotulo : undefined}
           value={est.campos[campo]}
           disabled={desativado}
           aria-invalid={erro ? true : undefined}
@@ -146,7 +149,7 @@ function LinhaSem({ oc, semPrazo, agenda, dados, podeEditar, onZerado, onSalvo }
   const est = useGravarEstimativa(oc, dados.estimativas.find((x) => x.oc === oc), onSalvo, onZerado);
   const { erros, salvando, temRuim, salvar } = est;
   const bloqueado = !podeEditar || semPrazo || salvando;
-  const campo = (c: CampoEstimativa, rotulo: string) => <CampoDias campo={c} rotulo={rotulo} est={est} desativado={bloqueado} />;
+  const campo = (c: CampoEstimativa, rotulo: string) => <CampoDias campo={c} rotulo={rotulo} est={est} desativado={bloqueado} semRotulo />;
 
   return (
     <tr>
@@ -154,7 +157,8 @@ function LinhaSem({ oc, semPrazo, agenda, dados, podeEditar, onZerado, onSalvo }
       <td>{ped?.cliente}<br /><span className="muted">{ped?.ambiente}</span></td>
       <td>{semPrazo || !ped?.prazo ? <span className="muted">{SEM_PRAZO_TXT}</span> : diaMes(ped.prazo)}</td>
       <td><div className="estc">{campo("montagem", "Montagem")}</div></td>
-      <td><div className="estc">{campo("paineis", "Painéis")}{campo("acabamento", "Acabam.")}</div></td>
+      <td><div className="estc">{campo("paineis", "Painéis")}</div></td>
+      <td><div className="estc">{campo("acabamento", "Acabamento")}</div></td>
       <td className="acts">
         {podeEditar && (
           <button type="button" className="pri" disabled={bloqueado || temRuim} title={semPrazo ? SEM_PRAZO_TXT : undefined} onClick={salvar}>

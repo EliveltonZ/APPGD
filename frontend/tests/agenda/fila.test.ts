@@ -147,7 +147,7 @@ test('5. prazo amanhã e duração de 3 dias → passaDoPrazo; montarAgenda cont
   assert.equal(a.fila.find((b) => b.oc === 1)?.passaDoPrazo, true);
 });
 
-test('6. pedido sem prazo e com estimativa: fora da fila e dos lembretes, em semEstimativa com semPrazo; peça iniciada continua', () => {
+test('6. pedido sem prazo e com estimativa: fora da fila e dos lembretes, em semEstimativa com semPrazo só se não começou; peça iniciada continua na grade', () => {
   const a = montarAgenda(dados({
     pedidos: [
       pedido(7, { prazo: null, montagem: ap('2026-11-24 07:30:00', null, 1) }),
@@ -157,7 +157,8 @@ test('6. pedido sem prazo e com estimativa: fora da fila e dos lembretes, em sem
   }));
   assert.equal(a.fila.some((b) => b.oc === 7 || b.oc === 8), false);
   assert.deepEqual(a.lembretes, []);
-  assert.deepEqual(a.semEstimativa, [{ oc: 7, semPrazo: true }, { oc: 8, semPrazo: true }]);
+  // O 7 já está em produção (montagem apontada): sai da lista, mas a peça continua na grade
+  assert.deepEqual(a.semEstimativa, [{ oc: 8, semPrazo: true }]);
   const p = a.pecas.find((x) => x.oc === 7);
   assert.ok(p);
   assert.equal(p.estado, 'andamento');
@@ -313,17 +314,21 @@ test('13. lembretes: prazo no sábado → sexta; vencido sem conclusão → hoje
   ]);
 });
 
-test('10. Sem estimativa: pedido com montagem, painéis e acabamento concluídos não entra; parte pendente entra', () => {
+test('10. Sem estimativa: só pedidos sem nada de montagem, painéis ou acabamento apontado', () => {
   const fim = (r: number) => ap('2026-11-20 08:00:00', '2026-11-20 16:00:00', r);
   const a = montarAgenda(dados({
     pedidos: [
       pedido(60, { montagem: fim(1), paineis: fim(3), acabamento: fim(3) }), // tudo concluído → fora
-      pedido(61, { montagem: fim(1) }), // montagem pronta, customização não iniciada → ainda precisa de estimativa
-      pedido(62, { montagem: fim(1), paineis: fim(3), acabamento: ap('2026-11-24 08:00:00', null, 3) }), // acabamento em andamento
-      pedido(63, { prazo: null, montagem: fim(1), paineis: fim(3), acabamento: fim(3) }), // sem prazo: continua pedindo a data
+      pedido(61, { montagem: fim(1) }), // montagem feita → em produção, fora (estima pelo bloco)
+      pedido(62, { montagem: fim(1), acabamento: fim(3) }), // sem painéis, montagem e acabamento feitos → fora
+      pedido(63, { prazo: null, montagem: fim(1) }), // sem prazo mas já em produção → fora
+      pedido(64, { paineis: ap('2026-11-24 08:00:00', null, 3) }), // painéis em andamento → fora
+      pedido(65), // nada apontado → entra
+      pedido(66, { prazo: null }), // nada apontado e sem prazo → entra travado
+      pedido(67, { previos: { corte: fim(2), duplagem: ap(null, null, null), coladeira: ap(null, null, null), usinagem: ap(null, null, null) } }), // só prévios → entra
     ],
   }));
-  assert.deepEqual(a.semEstimativa, [{ oc: 61, semPrazo: false }, { oc: 62, semPrazo: false }, { oc: 63, semPrazo: true }]);
+  assert.deepEqual(a.semEstimativa, [{ oc: 65, semPrazo: false }, { oc: 66, semPrazo: true }, { oc: 67, semPrazo: false }]);
 });
 
 test('11. contador de prazo: peça aberta atrasada conta; concluída não; fila atrasada continua contando', () => {
