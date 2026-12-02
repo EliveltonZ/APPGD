@@ -17,7 +17,7 @@ export function PartsHeaders() {
       style={{
         display: "grid",
         gridTemplateColumns: "121px 170px 170px 1fr 135px",
-        marginTop: 16,
+        marginTop: 10,
         borderTop: B,
         borderLeft: B,
       }}

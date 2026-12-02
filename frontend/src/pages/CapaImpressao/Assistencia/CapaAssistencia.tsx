@@ -87,7 +87,7 @@ function CapaAssistencia({ data, pecas }: { data: AssistData; pecas: Peca[] }) {
       ))}
       <AstecaBlock supervisor={data.supervisor} />
       <ExpedicaoBlock />
-      <div style={{ marginTop: 16, border: "1px dashed #6c757d" }} />
+      <div style={{ marginTop: 10, border: "1px dashed #6c757d" }} />
       <RetiradaBlock
         cliente={data.cliente}
         numSolicitacao={data.numSolicitacao}
