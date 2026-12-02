@@ -9,6 +9,7 @@ import type { AssistData, Peca } from "./types";
 import { PecaItem, PartsTableHeader } from "./itensParts";
 import { StageRow } from "./StageRow";
 import { ClienteBlock } from "./ClienteBlock";
+import { ObservacoesBlock } from "./ObservacoesBlock";
 import { HeaderImg } from "./HeaderPrincipal";
 import { HeaderSolicitation } from "./HeaderSolicitation";
 import { PartsHeaders } from "./PartsHeaders";
@@ -40,6 +41,9 @@ async function fetchAssistData(id: string): Promise<AssistData> {
     responsavel: String(r.responsavel ?? ""),
     dataHora: fmtDateTime(r.datasolicitacao as string | null),
     urgente: String(r.urgente ?? "nao").toUpperCase(),
+    // observacao2 = nota original da própria solicitação (observacao, sem
+    // o "2", é a nota de fábrica/logística editada depois — não é esta).
+    observacoes: String(r.observacao2 ?? ""),
   };
 }
 
@@ -77,6 +81,7 @@ function CapaAssistencia({ data, pecas }: { data: AssistData; pecas: Peca[] }) {
       <HeaderImg />
       <HeaderSolicitation data={data} urgenteClass={urgenteClass} />
       <ClienteBlock data={data} />
+      <ObservacoesBlock observacoes={data.observacoes} />
       <PartsHeaders />
       {STAGES.map((s) => (
         <StageRow key={s} label={s} />
@@ -103,6 +108,7 @@ function CapaAssistencia({ data, pecas }: { data: AssistData; pecas: Peca[] }) {
       <HeaderImg />
       <HeaderSolicitation data={data} urgenteClass={urgenteClass} />
       <ClienteBlock data={data} />
+      <ObservacoesBlock observacoes={data.observacoes} />
       <div
         className="div-parts"
         style={{ marginTop: 10, padding: 10, border: B }}
