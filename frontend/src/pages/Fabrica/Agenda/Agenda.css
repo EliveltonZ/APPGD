@@ -444,6 +444,12 @@
 .ag-modal .eyebrow { font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; font-weight: 800; color: var(--accent); }
 /* Sem estimativa: textos, campos e Salvar centralizados na altura da linha */
 .ag-modal table.sem-est td { vertical-align: middle; }
+/* Cabeçalho fixo ao rolar a lista. A janela (.mbox) tem 18px de respiro em cima: o cabeçalho
+   gruda na borda da janela (top negativo) para as linhas não aparecerem por cima dele. */
+.ag-modal table.sem-est thead th {
+  position: sticky; top: -18px; z-index: 1; background: var(--surface);
+  box-shadow: inset 0 -1px 0 var(--line2);
+}
 .ag-modal .estc { display: flex; gap: 6px; align-items: center; }
 .ag-modal .estc label { display: flex; flex-direction: column; font-size: 10.5px; color: var(--muted); }
 .ag-modal .estc input { width: 56px; }
