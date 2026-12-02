@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { EstadoEstimativa } from "./useGravarEstimativa";
 import type { Agenda } from "../engine/montar";
 import type { DadosAgenda } from "../engine/tipos";
@@ -96,19 +96,27 @@ export function CampoDias({ campo, rotulo, est, desativado }: {
   );
 }
 
-/** Aviso de estimativas zeradas (texto do protótipo), com "Salvar mesmo assim" e "Voltar e corrigir". */
+/**
+ * Aviso de estimativas zeradas (texto do protótipo), com "Salvar mesmo assim" e "Voltar e corrigir".
+ * Abre numa janela própria por cima da lista, para aparecer mesmo com a lista rolada.
+ */
 export function CaixaZerado({ oc, onConfirmar, onVoltar }: { oc: number; onConfirmar: () => void; onVoltar: () => void }) {
+  const confirmar = useRef<HTMLButtonElement>(null);
+  // Foco no "Salvar mesmo assim" (roda depois do foco que a janela dá a si mesma)
+  useEffect(() => { confirmar.current?.focus({ preventScroll: true }); }, []);
   return (
-    <div className="pend" role="alert">
-      <b>⚠ Estimativas zeradas · O.C. {oc}</b><br />
-      Montagem, painéis e acabamento estão zerados. Isso indica que o ambiente <b>não passa por montagem nem por
-      customização</b>. Ele não ocupará esses postos e irá para o posto <b>Sem Mont./Custom.</b>, no dia do prazo. Deseja
-      salvar mesmo assim?
-      <div className="btns" style={{ marginTop: 8 }}>
-        <button type="button" className="pri" onClick={onConfirmar} ref={(el) => el?.focus({ preventScroll: true })}>Salvar mesmo assim</button>
+    <JanelaAgenda rotulo={`Estimativas zeradas · O.C. ${oc}`} estreita onFechar={onVoltar}>
+      <h2>⚠ Estimativas zeradas · O.C. {oc}</h2>
+      <p>
+        Montagem, painéis e acabamento estão zerados. Isso indica que o ambiente <b>não passa por montagem nem por
+        customização</b>. Ele não ocupará esses postos e irá para o posto <b>Sem Mont./Custom.</b>, no dia do prazo.
+      </p>
+      <p>Deseja salvar mesmo assim?</p>
+      <div className="btns" style={{ marginTop: 12 }}>
+        <button type="button" className="pri" ref={confirmar} onClick={onConfirmar}>Salvar mesmo assim</button>
         <button type="button" onClick={onVoltar}>Voltar e corrigir</button>
       </div>
-    </div>
+    </JanelaAgenda>
   );
 }
 

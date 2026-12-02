@@ -148,15 +148,24 @@ export function lerApontamentos(dados: DadosAgenda, cal: Calendario): ResultadoA
   const ler = (oc: number, setor: 'M' | 'C', parte: Parte, ap: Apontamento): Leitura | null => {
     if (ap.inicio == null) return null;
     const inicio = ap.inicio;
+    // Peça avulsa: sem responsável e com início e fim no mesmo dia — vale com ou sem estimativa
+    // cadastrada (a tabela de estimativas começa vazia e já há registros avulsos reais).
+    if (ap.resp == null && ap.fim != null && data(ap.fim) === data(inicio)) return { tipo: 'avulsa' };
+    // Serviço já terminado antes do início da agenda é só histórico (ex.: pedido pronto e embalado
+    // esperando pagamento para entregar): não vai para A conferir, mesmo que quem apontou esteja
+    // sem posto, desativado ou vazio. (Com posto ele segue adiante, porque ainda conta para saber
+    // se o serviço anterior do mesmo posto ficou em pausa; depois é descartado na janela.)
+    const historico = ap.fim != null && cal.diaDe(ap.fim > inicio ? ap.fim : inicio) < 0;
+    // Sem responsável (e não avulsa) → A conferir.
     if (ap.resp == null) {
-      // Peça avulsa: sem responsável e com início e fim no mesmo dia — vale com ou sem estimativa
-      // cadastrada (a tabela de estimativas começa vazia e já há registros avulsos reais).
-      // Fora disso, sem responsável → A conferir.
-      if (ap.fim != null && data(ap.fim) === data(inicio)) return { tipo: 'avulsa' };
+      if (historico) return null;
       return { tipo: 'conferir', item: { oc, setor, parte, usuarioId: null, inicio, motivo: 'sem-responsavel' } };
     }
     const posto = postoDe(ap.resp, inicio);
-    if (typeof posto === 'string') return { tipo: 'conferir', item: { oc, setor, parte, usuarioId: ap.resp, inicio, motivo: posto } };
+    if (typeof posto === 'string') {
+      if (historico) return null;
+      return { tipo: 'conferir', item: { oc, setor, parte, usuarioId: ap.resp, inicio, motivo: posto } };
+    }
     const ini = slotDe(cal, inicio, 'inicio');
     return { tipo: 'posto', parte, posto, resp: ap.resp, inicio, ini, fimAte: fimAteDe(inicio, ap.fim, ini) };
   };

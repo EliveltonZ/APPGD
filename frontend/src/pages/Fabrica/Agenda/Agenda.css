@@ -444,7 +444,11 @@
 .ag-modal .eyebrow { font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; font-weight: 800; color: var(--accent); }
 .ag-modal .estc { display: flex; gap: 6px; }
 .ag-modal .estc label { display: flex; flex-direction: column; font-size: 10.5px; color: var(--muted); }
-.ag-modal .estc input { width: 70px; }
+.ag-modal .estc input { width: 76px; }
+/* Setinhas nos campos numéricos da Agenda (o sistema esconde em geral; aqui ajudam a subir/descer de ¼ em ¼) */
+.ag-modal input[type="number"], .ag-mid input[type="number"] { -moz-appearance: auto; appearance: auto; }
+.ag-modal input[type="number"]::-webkit-inner-spin-button,
+.ag-mid input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: inner-spin-button; opacity: 1; margin: 0 0 0 2px; cursor: pointer; }
 .ag-modal .cfrow { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
 .ag-modal .cfrow p { margin: 0 0 6px; }
 .ag-modal .note { display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; }

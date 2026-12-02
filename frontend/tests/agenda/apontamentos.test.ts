@@ -604,3 +604,18 @@ test('início e fim no domingo, com fim "antes" do início depois de ajustar →
   }), cal);
   assert.deepEqual(peca(r, 53).slots, [cal.diaDe('2026-11-23') * Q]);
 });
+
+test('serviço terminado antes da janela é histórico mesmo sem posto ou sem responsável; aberto continua em A conferir', () => {
+  const r = lerApontamentos(dados({
+    pedidos: [
+      // Pedido pronto e embalado esperando pagamento: montagem e acabamento finalizados em 2024 por quem hoje não tem posto
+      pedido(90, { montagem: ap('2024-10-26 13:00:00', '2024-10-28 16:00:00', 99), acabamento: ap('2024-10-29 08:00:00', '2024-10-30 10:00:00', 99) }),
+      pedido(91, { montagem: ap('2024-10-22 08:00:00', '2024-10-23 16:00:00', null) }), // sem responsável, terminado antes
+      pedido(92, { montagem: ap('2024-10-24 13:00:00', null, 99) }), // aberto: precisa de conferência
+      pedido(93, { montagem: ap('2026-11-10 08:00:00', '2026-11-11 16:00:00', 99) }), // terminado dentro da janela: conferir
+    ],
+    estimativas: [],
+  }), cal);
+  assert.deepEqual(r.aConferir.map((i) => [i.oc, i.motivo]), [[92, 'sem-posto'], [93, 'sem-posto']]);
+  assert.equal(r.pecas.length, 0);
+});
