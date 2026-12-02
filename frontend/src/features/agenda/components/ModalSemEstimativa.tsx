@@ -36,7 +36,7 @@ export function ModalSemEstimativa({ agenda, dados, podeEditar, onFechar, onSalv
       <p className="muted" style={{ margin: "0 0 12px" }}>
         Informe o tempo estimado em dias (de ¼ em ¼). Deixe vazio ou zero o serviço que o ambiente não tem: ele não gera bloco.
       </p>
-      <table>
+      <table className="sem-est">
         <thead>
           <tr><th>O.C.</th><th>Cliente · ambiente</th><th>Prazo</th><th>Montagem</th><th>Customização</th><th /></tr>
         </thead>
