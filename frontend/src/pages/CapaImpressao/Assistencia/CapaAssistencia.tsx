@@ -81,7 +81,6 @@ function CapaAssistencia({ data, pecas }: { data: AssistData; pecas: Peca[] }) {
       <HeaderImg />
       <HeaderSolicitation data={data} urgenteClass={urgenteClass} />
       <ClienteBlock data={data} />
-      <ObservacoesBlock observacoes={data.observacoes} />
       <PartsHeaders />
       {STAGES.map((s) => (
         <StageRow key={s} label={s} />
@@ -93,6 +92,7 @@ function CapaAssistencia({ data, pecas }: { data: AssistData; pecas: Peca[] }) {
         cliente={data.cliente}
         numSolicitacao={data.numSolicitacao}
       />
+      <ObservacoesBlock observacoes={data.observacoes} />
       <div
         className="div-parts"
         style={{ marginTop: 10, padding: 10, border: B }}
