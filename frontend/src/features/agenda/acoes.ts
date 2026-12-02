@@ -36,8 +36,18 @@ export function lerDias(txt: string): { quartos: number | null } | { erro: strin
 /** Texto do pedido sem data de entrega (lista "Sem estimativa" e janela de estimativa). */
 export const SEM_PRAZO_TXT = 'sem data de entrega — cadastre no pedido';
 
-/** Quartos salvos → texto do campo em dias ("1.5"); null → vazio. */
-export const paraCampo = (n: number | null | undefined): string => (n == null ? '' : String(n / Q));
+/** Quartos salvos → texto do campo em dias, com vírgula ("1,5"); null → vazio. */
+export const paraCampo = (n: number | null | undefined): string => (n == null ? '' : String(n / Q).replace('.', ','));
+
+/**
+ * Botões ▲▼ do campo: soma ou tira ¼ de dia do que está digitado (vazio conta como 0),
+ * sem passar de 0 nem do máximo. Texto inválido não muda (null).
+ */
+export function passoDias(txt: string, delta: 1 | -1): string | null {
+  const r = lerDias(txt);
+  if ('erro' in r) return null;
+  return paraCampo(Math.max(0, Math.min(ESTIMATIVA_MAX, (r.quartos ?? 0) + delta)));
+}
 
 export interface ResultadoEstimativa {
   /** Pronto para enviar (sempre os três campos) — null se algum campo é inválido. */

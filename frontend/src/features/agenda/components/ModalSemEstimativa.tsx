@@ -3,7 +3,7 @@ import type { EstadoEstimativa } from "./useGravarEstimativa";
 import type { Agenda } from "../engine/montar";
 import type { DadosAgenda } from "../engine/tipos";
 import type { CampoEstimativa } from "../acoes";
-import { SEM_PRAZO_TXT } from "../acoes";
+import { SEM_PRAZO_TXT, passoDias } from "../acoes";
 import type { Zerado } from "./useGravarEstimativa";
 import { useGravarEstimativa } from "./useGravarEstimativa";
 import { diaMes } from "../grade";
@@ -75,22 +75,35 @@ export function CampoDias({ campo, rotulo, est, desativado }: {
   desativado: boolean;
 }) {
   const erro = est.erros[campo];
+  // ▲▼ e setas do teclado: ¼ de dia por vez
+  const passo = (delta: 1 | -1) => {
+    const novo = passoDias(est.campos[campo], delta);
+    if (novo != null) est.mudar(campo, novo);
+  };
   return (
     <label>
       {rotulo}
-      <input
-        type="number"
-        min="0"
-        step="0.25"
-        inputMode="decimal"
-        value={est.campos[campo]}
-        disabled={desativado}
-        aria-invalid={erro ? true : undefined}
-        title={erro}
-        onChange={(e) => est.mudar(campo, e.target.value, e.target.validity.badInput)}
-        onBlur={() => est.arredondar(campo)}
-        onKeyDown={(e) => { if (e.key === "Enter") est.salvar(); }}
-      />
+      <span className="dias">
+        <input
+          type="text"
+          inputMode="decimal"
+          autoComplete="off"
+          value={est.campos[campo]}
+          disabled={desativado}
+          aria-invalid={erro ? true : undefined}
+          title={erro}
+          onChange={(e) => est.mudar(campo, e.target.value)}
+          onBlur={() => est.arredondar(campo)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") est.salvar();
+            else if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); passo(e.key === "ArrowUp" ? 1 : -1); }
+          }}
+        />
+        <span className="dias__setas">
+          <button type="button" tabIndex={-1} disabled={desativado} aria-label={`${rotulo}: mais ¼ de dia`} title="Mais ¼ de dia" onClick={() => passo(1)}>▲</button>
+          <button type="button" tabIndex={-1} disabled={desativado} aria-label={`${rotulo}: menos ¼ de dia`} title="Menos ¼ de dia" onClick={() => passo(-1)}>▼</button>
+        </span>
+      </span>
       {erro && <span className="erro">{erro}</span>}
     </label>
   );

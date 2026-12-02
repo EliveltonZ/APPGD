@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { DadosAgenda, Posto } from '../../src/features/agenda/engine/tipos.ts';
 import type { ItemConferir } from '../../src/features/agenda/engine/apontamentos.ts';
 import {
-  avisosDeTroca, candidatosDoPosto, deveAvisarHoje, lerDias, lerErroApi, lerMargem, listaAoColocar,
+  avisosDeTroca, candidatosDoPosto, deveAvisarHoje, lerDias, lerErroApi, passoDias, lerMargem, listaAoColocar,
   chaveConferir, mensagemConferir, mensagemSemPosto, paraCampo, passamTxt, pessoasDoPosto, postoAtualDe, postosOrdenados,
   nomePessoa, pessoaDesativadaTxt, quandoTxt, tiposDoSetor, validarEstimativa, validarNovoPosto,
 } from '../../src/features/agenda/acoes.ts';
@@ -41,7 +41,7 @@ test('lerDias: dias de ¼ em ¼ viram quartos; vazio é null; recusa lixo e mais
 test('paraCampo: quartos → dias no campo', () => {
   assert.equal(paraCampo(null), '');
   assert.equal(paraCampo(undefined), '');
-  assert.equal(paraCampo(6), '1.5');
+  assert.equal(paraCampo(6), '1,5');
   assert.equal(paraCampo(0), '0');
 });
 
@@ -202,4 +202,17 @@ test('pessoa desativada: nome vem da lista de inativos e a mensagem explica como
   assert.equal(pessoaDesativadaTxt(dados(), 78), 'Usuário 78 está desativado no sistema — reative em Cadastros → Usuários para ligar a um posto.');
   assert.equal(pessoaDesativadaTxt(d, 10), null); // ativa
   assert.equal(pessoaDesativadaTxt(d, null), null); // sem responsável
+});
+
+test('passoDias: ▲▼ somam ou tiram ¼ de dia, com vírgula, sem passar de 0 nem de 50 dias', () => {
+  assert.equal(passoDias('', 1), '0,25');
+  assert.equal(passoDias('2,5', 1), '2,75');
+  assert.equal(passoDias('1.5', -1), '1,25');
+  assert.equal(passoDias('0', -1), '0');
+  assert.equal(passoDias('50', 1), '50');
+  assert.equal(passoDias('1..2', 1), null);
+});
+
+test('lerDias aceita vírgula', () => {
+  assert.deepEqual(lerDias('2,5'), { quartos: 10 });
 });

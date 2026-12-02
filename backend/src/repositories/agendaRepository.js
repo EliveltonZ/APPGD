@@ -29,7 +29,7 @@ const COLUNAS_PRODUCAO = ['ordemdecompra', ...ETAPAS.flatMap((e) => [`${e}inicio
 async function listarProjetosDaAgenda() {
   const corte = new Date(Date.now() - 30 * DIA_MS);
   const rows = await Projetos.findAll({
-    attributes: ['ordemdecompra', 'contrato', 'numproj', 'ambiente', 'vendedor', 'lote', 'dataentrega', 'pendencia'],
+    attributes: ['ordemdecompra', 'contrato', 'numproj', 'ambiente', 'vendedor', 'lote', 'dataentrega', 'pendencia', 'pronto'],
     where: {
       tipoProjeto: 'PROJETO',
       [Op.or]: [

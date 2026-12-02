@@ -256,6 +256,8 @@ function montarResposta({ projetos, producao, estimativas, postos, postoUsuario,
       vendedor: p.vendedor,
       lote: p.lote,
       prazo: soData(p.dataentrega),
+      // Data em que a Produção/Expedição marcou o pedido como pronto (null = ainda não)
+      pronto: soData(p.pronto),
       pendencia: p.pendencia,
       // Texto da pendência: as observações da produção, só quando a pendência está marcada
       // (com a caixinha desmarcada a observação pode ser outra anotação). Vazio → null.

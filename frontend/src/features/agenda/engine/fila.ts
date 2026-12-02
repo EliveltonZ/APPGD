@@ -87,7 +87,8 @@ export function montarFila(entrada: {
   const pendentes: Pendente[] = [];
   for (const ped of dados.pedidos) {
     const e = estPorOc.get(ped.oc);
-    if (ped.prazo == null || !e || semValor(e)) continue;
+    // Pedido marcado como Pronto não tem mais nada a fazer em montagem/customização
+    if (ped.prazo == null || ped.pronto || !e || semValor(e)) continue;
     const m = e.montagem ?? 0;
     if (m > 0 && ped.montagem.inicio == null) {
       pendentes.push({ id: `${ped.oc}:M`, ped, prazo: ped.prazo, setor: 'M', duracao: m });

@@ -3,7 +3,7 @@ import { useToast } from "../../../context/ToastContext";
 import { salvarEstimativa } from "../../../services/agenda";
 import type { Estimativa } from "../engine/tipos";
 import type { CampoEstimativa } from "../acoes";
-import { CAMPOS_ESTIMATIVA, DIAS_INVALIDO, lerDias, lerErroApi, paraCampo, validarEstimativa } from "../acoes";
+import { CAMPOS_ESTIMATIVA, lerDias, lerErroApi, paraCampo, validarEstimativa } from "../acoes";
 
 type Campos = Record<CampoEstimativa, string>;
 /** Confirmação de "tudo zerado" pendente: de qual O.C. e o que fazer ao confirmar. */
@@ -11,9 +11,9 @@ export interface Zerado { oc: number; salvar: () => void }
 
 /**
  * Campos, validação e gravação da estimativa (substituição completa).
- * - O campo é type="number" (como o protótipo): o que o navegador não entende ("1e", "1..2", vírgula fora
- *   do português) chega vazio — por isso guardamos `ruins` (validity.badInput) e bloqueamos o salvar,
- *   em vez de gravar vazio e apagar o serviço sem avisar.
+ * - O campo é de texto (aceita vírgula, como se escreve no Brasil): cada digitação é conferida por
+ *   lerDias; o que não é tempo válido ("1..2", letras, mais de 50 dias) fica em `ruins` e bloqueia o
+ *   salvar, em vez de gravar vazio e apagar o serviço sem avisar.
  * - Ao sair do campo, o valor vira o ¼ de dia mais próximo: a pessoa vê o que será gravado.
  * - Erros do servidor por campo voltam em `erros`; o resto vira aviso. Tudo zerado chama `onZerado` antes de gravar.
  */
@@ -32,12 +32,14 @@ export function useGravarEstimativa(
   const [salvando, setSalvando] = useState(false);
   const temRuim = CAMPOS_ESTIMATIVA.some((c) => ruins[c]);
 
-  const mudar = (c: CampoEstimativa, valor: string, ruim: boolean) => {
+  const mudar = (c: CampoEstimativa, valor: string) => {
+    const r = lerDias(valor);
+    const erro = "erro" in r ? r.erro : null;
     setCampos((v) => ({ ...v, [c]: valor }));
-    setRuins((r) => ({ ...r, [c]: ruim }));
+    setRuins((x) => ({ ...x, [c]: erro != null }));
     setErros((e) => {
       const n = { ...e };
-      if (ruim) n[c] = DIAS_INVALIDO;
+      if (erro) n[c] = erro;
       else delete n[c];
       return n;
     });
@@ -71,9 +73,7 @@ export function useGravarEstimativa(
   const salvar = () => {
     if (salvando) return;
     if (temRuim) {
-      const e: Record<string, string> = {};
-      for (const c of CAMPOS_ESTIMATIVA) if (ruins[c]) e[c] = DIAS_INVALIDO;
-      setErros(e);
+      setErros(validarEstimativa(campos).erros);
       return;
     }
     const r = validarEstimativa(campos);

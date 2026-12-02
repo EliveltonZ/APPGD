@@ -65,6 +65,8 @@ export function montarAgenda(dados: DadosAgenda): Agenda {
   const lembretes: Lembrete[] = [];
   for (const ped of dados.pedidos) {
     const e = estPorOc.get(ped.oc);
+    // Pedido marcado como Pronto (ex.: embalado aguardando pagamento para entregar) não precisa de estimativa
+    if (ped.pronto && (!e || semValor(e))) continue;
     if (ped.prazo == null) { semEstimativa.push({ oc: ped.oc, semPrazo: true }); continue; }
     if (!e || semValor(e)) {
       // Trabalho já terminado (montagem, painéis e acabamento com fim) não precisa de estimativa
@@ -75,7 +77,7 @@ export function montarAgenda(dados: DadosAgenda): Agenda {
       // Prazo em dia parado (fim de semana/feriado) → lembrete no dia útil anterior.
       let dia = cal.diaDe(ped.prazo);
       while (!cal.util(dia)) dia--;
-      const concluido = apont.avulsasConcluidas.has(ped.oc);
+      const concluido = apont.avulsasConcluidas.has(ped.oc) || Boolean(ped.pronto);
       if (!concluido && dia < hojeDia) {
         // Prazo vencido sem a peça avulsa concluída: aparece hoje, marcado como atrasado.
         lembretes.push({ oc: ped.oc, dia: hojeDia, concluido, atrasado: true });

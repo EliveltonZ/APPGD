@@ -347,3 +347,18 @@ test('11. contador de prazo: peça aberta atrasada conta; concluída não; fila 
   assert.equal(a.fila.filter((b) => b.passaDoPrazo).length, 1);
   assert.equal(a.passamDoPrazo, 2); // 1 peça aberta atrasada + 1 bloco da fila
 });
+
+test('pedido marcado como Pronto: fora de Sem estimativa e da fila; lembrete conta como concluído', () => {
+  const a = montarAgenda(dados({
+    pedidos: [
+      pedido(80, { prazo: '2024-10-31', pronto: '2024-11-05' }), // embalado aguardando pagamento, sem estimativa
+      pedido(81, { prazo: '2026-12-10', pronto: '2026-11-20' }), // pronto, com estimativa: sem bloco na fila
+      pedido(82, { prazo: '2026-12-11', pronto: '2026-11-20' }), // pronto, 0/0/0: lembrete concluído
+      pedido(83, { prazo: '2026-12-10' }), // normal: continua em Sem estimativa
+    ],
+    estimativas: [est(81, 4, 2, 2), est(82, 0, 0, 0)],
+  }));
+  assert.deepEqual(a.semEstimativa, [{ oc: 83, semPrazo: false }]);
+  assert.equal(a.fila.filter((b) => b.oc === 81).length, 0);
+  assert.deepEqual(a.lembretes.find((l) => l.oc === 82), { oc: 82, dia: a.cal.diaDe('2026-12-11'), concluido: true, atrasado: false });
+});

@@ -444,11 +444,16 @@
 .ag-modal .eyebrow { font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; font-weight: 800; color: var(--accent); }
 .ag-modal .estc { display: flex; gap: 6px; }
 .ag-modal .estc label { display: flex; flex-direction: column; font-size: 10.5px; color: var(--muted); }
-.ag-modal .estc input { width: 76px; }
-/* Setinhas nos campos numéricos da Agenda (o sistema esconde em geral; aqui ajudam a subir/descer de ¼ em ¼) */
-.ag-modal input[type="number"], .ag-mid input[type="number"] { -moz-appearance: auto; appearance: auto; }
-.ag-modal input[type="number"]::-webkit-inner-spin-button,
-.ag-mid input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: inner-spin-button; opacity: 1; margin: 0 0 0 2px; cursor: pointer; }
+.ag-modal .estc input { width: 56px; }
+/* Campo de tempo em dias com ▲▼ (¼ de dia por clique) */
+.ag-modal .dias { display: inline-flex; align-items: stretch; }
+.ag-modal .dias input { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.ag-modal .dias__setas { display: flex; flex-direction: column; }
+.ag-modal .dias__setas button {
+  flex: 1; padding: 0 5px; min-height: 0; font-size: 8px; line-height: 1; border-radius: 0; border-left: 0;
+}
+.ag-modal .dias__setas button:first-child { border-top-right-radius: 6px; border-bottom: 0; }
+.ag-modal .dias__setas button:last-child { border-bottom-right-radius: 6px; }
 .ag-modal .cfrow { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
 .ag-modal .cfrow p { margin: 0 0 6px; }
 .ag-modal .note { display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; }

@@ -79,6 +79,7 @@ test('montarResposta junta projeto, produção e estimativa por O.C., com client
   assert.deepEqual(r.estimativas[0], { oc: 10, montagem: 8, paineis: null, acabamento: 0 });
   assert.equal(r.config.margemDias, 2);
   assert.equal(r.agora, '2026-11-25 12:00:00');
+  assert.equal(p.pronto, null);
 });
 
 test('montarResposta converte O.C. e contrato (BIGINT em texto) para número', () => {
@@ -264,7 +265,7 @@ test('desdeInicio: posto fixo com passagem encerrada de outra pessoa depois do i
 
 test('montarResposta: texto da pendência vem das observações da produção, só com a pendência marcada', () => {
   const base = { estimativas: [], postos: [], postoUsuario: [], usuarios: [], config: [], agora: new Date('2026-11-25T15:00:00Z') };
-  const proj = (oc, pendencia) => ({ ordemdecompra: oc, tblCliente: { name: 'Cliente Teste' }, ambiente: 'Cozinha', dataentrega: '2026-12-01', pendencia });
+  const proj = (oc, pendencia) => ({ ordemdecompra: oc, tblCliente: { name: 'Cliente Teste' }, ambiente: 'Cozinha', dataentrega: '2026-12-01', pendencia, pronto: oc === 1 ? '2026-11-20' : null });
   const r = s.montarResposta({
     ...base,
     projetos: [proj(1, true), proj(2, false), proj(3, true), proj(4, true)],
@@ -275,4 +276,5 @@ test('montarResposta: texto da pendência vem das observações da produção, s
     ],
   });
   assert.deepEqual(r.pedidos.map((p) => p.pendenciaTxt), ['Lateral danificada, aguardando peça', null, null, null]);
+  assert.deepEqual(r.pedidos.map((p) => p.pronto), ['2026-11-20', null, null, null]);
 });
