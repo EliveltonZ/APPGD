@@ -6,9 +6,10 @@ import { fmtDateTime } from "../../../utils/dateUtils";
 import "./CapaAssistencia.css";
 import { B } from "./constants";
 import type { AssistData, Peca } from "./types";
-import { PecaItem } from "./itensParts";
+import { PecaItem, PartsTableHeader } from "./itensParts";
 import { StageRow } from "./StageRow";
 import { ClienteBlock } from "./ClienteBlock";
+import { ObservacoesBlock } from "./ObservacoesBlock";
 import { HeaderImg } from "./HeaderPrincipal";
 import { HeaderSolicitation } from "./HeaderSolicitation";
 import { PartsHeaders } from "./PartsHeaders";
@@ -28,8 +29,10 @@ async function fetchAssistData(id: string): Promise<AssistData> {
   return {
     numSolicitacao: String(r.solicitacao ?? ""),
     numContrato: String(r.contrato ?? ""),
-    corte: String(r.corte ?? ""),
-    pedido: String(r.pedido ?? ""),
+    // "0" significa sem lote/pedido vinculado — mesma coisa que vazio,
+    // não deve imprimir "0" na capa.
+    corte: r.corte ? String(r.corte) : "",
+    pedido: r.pedido ? String(r.pedido) : "",
     cliente: String(r.cliente ?? ""),
     ambiente: String(r.ambiente ?? ""),
     montador: String(r.montador ?? ""),
@@ -38,6 +41,9 @@ async function fetchAssistData(id: string): Promise<AssistData> {
     responsavel: String(r.responsavel ?? ""),
     dataHora: fmtDateTime(r.datasolicitacao as string | null),
     urgente: String(r.urgente ?? "nao").toUpperCase(),
+    // observacao2 = nota original da própria solicitação (observacao, sem
+    // o "2", é a nota de fábrica/logística editada depois — não é esta).
+    observacoes: String(r.observacao2 ?? ""),
   };
 }
 
@@ -81,15 +87,18 @@ function CapaAssistencia({ data, pecas }: { data: AssistData; pecas: Peca[] }) {
       ))}
       <AstecaBlock supervisor={data.supervisor} />
       <ExpedicaoBlock />
-      <div style={{ marginTop: 16, border: "1px dashed #6c757d" }} />
+      <div style={{ marginTop: 10, border: "1px dashed #6c757d" }} />
       <RetiradaBlock
         cliente={data.cliente}
         numSolicitacao={data.numSolicitacao}
       />
+
+      <ObservacoesBlock observacoes={data.observacoes} />
       <div
         className="div-parts"
-        style={{ marginTop: 10, padding: 10, border: B }}
+        style={{ marginTop: 20, padding: 10, border: B }}
       >
+        <PartsTableHeader />
         {pecas.map((p) => (
           <PecaItem key={p.codigo} peca={p} />
         ))}
@@ -100,10 +109,12 @@ function CapaAssistencia({ data, pecas }: { data: AssistData; pecas: Peca[] }) {
       <HeaderImg />
       <HeaderSolicitation data={data} urgenteClass={urgenteClass} />
       <ClienteBlock data={data} />
+      <ObservacoesBlock observacoes={data.observacoes} />
       <div
         className="div-parts"
         style={{ marginTop: 10, padding: 10, border: B }}
       >
+        <PartsTableHeader />
         {pecas.map((p) => (
           <PecaItem key={`2-${p.codigo}`} peca={p} />
         ))}

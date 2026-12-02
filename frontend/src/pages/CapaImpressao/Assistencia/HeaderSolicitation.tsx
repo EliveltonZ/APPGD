@@ -15,7 +15,7 @@ export function HeaderSolicitation({
       style={{
         display: "grid",
         gridTemplateColumns: "121px 170px 170px 170px 1fr",
-        marginTop: 16,
+        marginTop: 10,
         border: B,
         borderLeft: "None",
       }}

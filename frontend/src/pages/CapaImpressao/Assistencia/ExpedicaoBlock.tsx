@@ -18,7 +18,7 @@ export function ExpedicaoBlock() {
     <>
       <div
         className="d-flex justify-content-center align-items-center"
-        style={{ marginTop: 16, height: 25, background: "#F9ADAD", border: B }}
+        style={{ marginTop: 10, height: 25, background: "#F9ADAD", border: B }}
       >
         <label className="form-label fw-bold">EXPEDIÇÃO</label>
       </div>

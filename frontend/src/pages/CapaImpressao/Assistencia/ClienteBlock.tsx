@@ -52,7 +52,7 @@ export function ClienteBlock({ data }: { data: AssistData }) {
     gridTemplateColumns: "121px 340px 1fr 135px",
   };
   return (
-    <div style={{ marginTop: 10, borderTop: B, borderRight: B }}>
+    <div style={{ marginTop: 6, borderTop: B, borderRight: B }}>
       <CreateGrid style={gridStyle}>
         <DivLabelAndValue header="CLIENTE:" data={data.cliente} start />
         <DivLabelAndValue header="PEDIDO:" data={data.pedido} />

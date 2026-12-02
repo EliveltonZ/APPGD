@@ -123,12 +123,6 @@ body {
   color: #fff;
 }
 
-/* ── Partes/peças ─────────────────────────────────────── */
-.item-peca {
-  margin-top: 15px;
-  border-bottom: 1px solid #ccc;
-}
-
 /* ── Print toolbar ────────────────────────────────────── */
 .ca-toolbar {
   display: flex;

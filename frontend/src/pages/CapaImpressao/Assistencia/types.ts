@@ -11,6 +11,7 @@ export interface AssistData {
   responsavel: string;
   dataHora: string;
   urgente: string;
+  observacoes: string;
 }
 
 export interface Peca {

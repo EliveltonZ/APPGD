@@ -6,7 +6,7 @@ export function AstecaBlock({ supervisor }: { supervisor: string }) {
       style={{
         display: "grid",
         gridTemplateColumns: "121px 247px 93px 1fr",
-        marginTop: 16,
+        marginTop: 10,
         borderRight: B,
         borderBottom: B,
         borderLeft: B,
