@@ -92,10 +92,11 @@ function CapaAssistencia({ data, pecas }: { data: AssistData; pecas: Peca[] }) {
         cliente={data.cliente}
         numSolicitacao={data.numSolicitacao}
       />
+
       <ObservacoesBlock observacoes={data.observacoes} />
       <div
         className="div-parts"
-        style={{ marginTop: 10, padding: 10, border: B }}
+        style={{ marginTop: 20, padding: 10, border: B }}
       >
         <PartsTableHeader />
         {pecas.map((p) => (
