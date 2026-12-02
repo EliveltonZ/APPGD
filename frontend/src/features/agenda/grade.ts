@@ -34,27 +34,30 @@ export function larguraBase(livre: number, nMontagem: number): number {
 export type Grupo = 'M' | 'C' | 'F';
 
 export interface Coluna {
-  /** `${postoId}` ou, na Bancada Livre, `${postoId}:${usuarioId}`. */
+  /** `${postoId}` (a Bancada Livre também é uma coluna só, com várias pessoas). */
   chave: string;
   postoId: number;
   grupo: Grupo;
   tipo: TipoPosto;
   nome: string;
-  /** Pessoa do posto fixo ou da subcoluna da Bancada Livre. */
+  /** Pessoa do posto fixo (null na Bancada Livre e no Sem Mont./Custom.). */
   pessoa: string | null;
+  /** Bancada Livre: nomes das pessoas (abertas no posto ou com peça na janela), em ordem alfabética. */
+  pessoas?: string[];
   /** Posto fixo sem ninguém numa passagem aberta. */
   vago: boolean;
   ativo: boolean;
 }
 
-export const chaveColuna = (postoId: number, tipo: TipoPosto, usuarioId: number | null): string =>
-  tipo === 'bancada' ? `${postoId}:${usuarioId ?? '-'}` : `${postoId}`;
+// Uma coluna por posto. Na Bancada Livre os blocos de pessoas diferentes que coincidem no mesmo
+// trecho do dia dividem a altura da linha (ver dividirBancada), como no protótipo: um posto, uma coluna.
+export const chaveColuna = (postoId: number): string => `${postoId}`;
 
 const porOrdem = (a: Posto, b: Posto) => a.ordem - b.ordem || a.id - b.id;
 
 /**
  * Colunas dos dois quadros: Montagem (postos fixos de montagem) | Customização (postos fixos de
- * customização) + Flexíveis (Bancada Livre, uma subcoluna por pessoa, e Sem Mont./Custom.).
+ * customização) + Flexíveis (Bancada Livre, uma coluna com várias pessoas, e Sem Mont./Custom.).
  * Posto inativo só aparece se tiver peça na janela — menos o Sem Mont./Custom., que aparece sempre
  * (é onde ficam os lembretes; o cadastro não deixa desativá-lo, mas a grade não depende disso).
  */
@@ -85,7 +88,7 @@ export function montarColunas(
   const fixa = (p: Posto, grupo: Grupo): Coluna => {
     const l = [...(abertas.get(p.id) ?? [])].sort((a, b) => (a.desde < b.desde ? 1 : a.desde > b.desde ? -1 : 0));
     const pessoa = l.length ? nome(l[0].usuario) : null;
-    return { chave: chaveColuna(p.id, p.tipo, null), postoId: p.id, grupo, tipo: p.tipo, nome: p.nome, pessoa, vago: pessoa == null, ativo: p.ativo };
+    return { chave: chaveColuna(p.id), postoId: p.id, grupo, tipo: p.tipo, nome: p.nome, pessoa, vago: pessoa == null, ativo: p.ativo };
   };
 
   const montagem = dados.postos.filter((p) => p.setor === 'M' && p.tipo === 'fixo' && visivel(p)).sort(porOrdem).map((p) => fixa(p, 'M'));
@@ -94,23 +97,15 @@ export function montarColunas(
   // Flexíveis: tudo o que não é posto fixo, pela ordem do cadastro
   for (const p of dados.postos.filter((x) => x.tipo !== 'fixo' && visivel(x)).sort(porOrdem)) {
     if (p.tipo === 'avulsas') {
-      customizacao.push({ chave: chaveColuna(p.id, p.tipo, null), postoId: p.id, grupo: 'F', tipo: p.tipo, nome: p.nome, pessoa: null, vago: false, ativo: p.ativo });
+      customizacao.push({ chave: chaveColuna(p.id), postoId: p.id, grupo: 'F', tipo: p.tipo, nome: p.nome, pessoa: null, vago: false, ativo: p.ativo });
       continue;
     }
-    // Bancada Livre: uma subcoluna por pessoa com passagem aberta nela (posto ativo) e por pessoa com peça na janela
+    // Bancada Livre: uma coluna; pessoas = passagem aberta nela (posto ativo) ou peça na janela
     const ids = new Set<number | null>();
     if (p.ativo) for (const a of abertas.get(p.id) ?? []) ids.add(a.usuario);
     for (const u of comPeca.get(p.id) ?? []) ids.add(u);
-    const lista = [...ids].map((u) => ({ u, n: u == null ? 'Sem responsável' : nome(u) }))
-      .sort((a, b) => a.n.localeCompare(b.n, 'pt-BR'));
-    if (!lista.length) {
-      // Sem ninguém: uma coluna só, para o posto continuar visível
-      customizacao.push({ chave: chaveColuna(p.id, p.tipo, null), postoId: p.id, grupo: 'F', tipo: p.tipo, nome: p.nome, pessoa: null, vago: false, ativo: p.ativo });
-      continue;
-    }
-    for (const { u, n } of lista) {
-      customizacao.push({ chave: chaveColuna(p.id, p.tipo, u), postoId: p.id, grupo: 'F', tipo: p.tipo, nome: p.nome, pessoa: n, vago: false, ativo: p.ativo });
-    }
+    const pessoas = [...ids].map((u) => (u == null ? 'Sem responsável' : nome(u))).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    customizacao.push({ chave: chaveColuna(p.id), postoId: p.id, grupo: 'F', tipo: p.tipo, nome: p.nome, pessoa: null, pessoas, vago: false, ativo: p.ativo });
   }
   return { montagem, customizacao };
 }
@@ -232,16 +227,60 @@ export interface Desenho {
   texto: TextoBloco | null;
   /** Só no "+N ver lista". */
   mais?: number;
+  /**
+   * Bancada Livre: dia → faixa do bloco quando ele coincide com o de outra pessoa no mesmo trecho
+   * (i = posição de cima para baixo, n = quantas faixas a linha tem naquele trecho).
+   */
+  faixas?: Record<number, { i: number; n: number }>;
+}
+
+/**
+ * Na Bancada Livre (uma coluna, várias pessoas), blocos que coincidem no mesmo trecho do dia
+ * dividem a altura da linha em faixas, um em cima do outro — nada fica escondido.
+ * Fora dos trechos coincidentes, o bloco ocupa a linha inteira.
+ */
+export function dividirBancada(desenhos: Desenho[], colunasBancada: Set<string>): void {
+  const porDia = new Map<string, { d: Desenho; q0: number; q1: number }[]>();
+  for (const d of desenhos) {
+    if (!colunasBancada.has(d.coluna)) continue;
+    for (const r of trechos(d.slots)) {
+      const k = `${d.coluna}|${r.dia}`;
+      const l = porDia.get(k) ?? [];
+      l.push({ d, q0: r.q0, q1: r.q1 });
+      porDia.set(k, l);
+    }
+  }
+  for (const [k, lista] of porDia) {
+    if (lista.length < 2) continue;
+    const dia = Number(k.slice(k.indexOf('|') + 1));
+    lista.sort((a, b) => a.q0 - b.q0 || b.q1 - a.q1 || (a.d.id < b.d.id ? -1 : 1));
+    // Grupos de trechos que se encostam no mesmo ¼; dentro do grupo, cada um na 1ª faixa livre
+    let grupo: { d: Desenho; i: number }[] = [];
+    let fimGrupo = -1;
+    let fimFaixa: number[] = [];
+    const fechar = () => {
+      if (grupo.length > 1 && fimFaixa.length > 1) {
+        for (const g of grupo) g.d.faixas = { ...g.d.faixas, [dia]: { i: g.i, n: fimFaixa.length } };
+      }
+      grupo = [];
+      fimFaixa = [];
+    };
+    for (const t of lista) {
+      if (t.q0 > fimGrupo) fechar();
+      let i = fimFaixa.findIndex((f) => f < t.q0);
+      if (i < 0) { i = fimFaixa.length; fimFaixa.push(t.q1); } else fimFaixa[i] = t.q1;
+      grupo.push({ d: t.d, i });
+      fimGrupo = Math.max(fimGrupo, t.q1);
+    }
+    fechar();
+  }
 }
 
 const COR_FILA: Record<EstadoFila, Cor> = { agenda: 'agenda', producao: 'prod', pronto: 'pronto' };
 
 // Coluna onde a peça (iniciada) ou o bloco da fila deve ser desenhado
-const tipoDosPostos = (colunas: Coluna[]) => new Map(colunas.map((c) => [c.postoId, c.tipo]));
-const colunaDaPeca = (p: Agenda['pecas'][number], tipos: Map<number, TipoPosto>) =>
-  chaveColuna(p.postoId, tipos.get(p.postoId) ?? 'fixo', p.usuarioId);
-const colunaDaFila = (b: Agenda['fila'][number], tipos: Map<number, TipoPosto>) =>
-  b.postoId == null ? null : chaveColuna(b.postoId, tipos.get(b.postoId) ?? 'fixo', null);
+const colunaDaPeca = (p: Agenda['pecas'][number]) => chaveColuna(p.postoId);
+const colunaDaFila = (b: Agenda['fila'][number]) => (b.postoId == null ? null : chaveColuna(b.postoId));
 
 /**
  * Peças e blocos da fila que caíram num posto sem coluna na grade (ex.: posto fixo do setor
@@ -250,11 +289,10 @@ const colunaDaFila = (b: Agenda['fila'][number], tipos: Map<number, TipoPosto>) 
  */
 export function foraDaGrade(agenda: Pick<Agenda, 'pecas' | 'fila'>, colunas: Coluna[]): string[] {
   const existe = new Set(colunas.map((c) => c.chave));
-  const tipos = tipoDosPostos(colunas);
   const ids: string[] = [];
-  for (const p of agenda.pecas) if (p.slots.length && !existe.has(colunaDaPeca(p, tipos))) ids.push(p.id);
+  for (const p of agenda.pecas) if (p.slots.length && !existe.has(colunaDaPeca(p))) ids.push(p.id);
   for (const b of agenda.fila) {
-    const c = colunaDaFila(b, tipos);
+    const c = colunaDaFila(b);
     if (b.slots.length && c != null && !existe.has(c)) ids.push(b.id);
   }
   return ids;
@@ -279,7 +317,6 @@ export function foraDaGradeTxt(n: number): string {
 export function montarDesenhos(agenda: Agenda, colunas: Coluna[]): Desenho[] {
   const existe = new Set(colunas.map((c) => c.chave));
   const grupoDe = new Map(colunas.map((c) => [c.chave, c.grupo]));
-  const tipoDoPosto = tipoDosPostos(colunas);
 
   // Par: a mesma O.C. tem bloco desenhado no outro setor
   const setores = new Set<string>();
@@ -321,7 +358,7 @@ export function montarDesenhos(agenda: Agenda, colunas: Coluna[]): Desenho[] {
   // Peças iniciadas / concluídas (fixas onde os apontamentos dizem)
   for (const p of agenda.pecas) {
     if (!p.slots.length) continue; // agrupada em outra peça: vira o "+N"
-    const coluna = colunaDaPeca(p, tipoDoPosto);
+    const coluna = colunaDaPeca(p);
     if (!existe.has(coluna)) continue; // sem coluna: contado em foraDaGrade e mostrado em A conferir
     const cor: Cor = p.estado === 'concluido' ? 'conc' : p.estado === 'pausa' ? 'int' : 'and';
     const etiquetas: string[] = [];
@@ -340,7 +377,7 @@ export function montarDesenhos(agenda: Agenda, colunas: Coluna[]): Desenho[] {
 
   // Fila (não iniciados)
   for (const b of agenda.fila) {
-    const coluna = colunaDaFila(b, tipoDoPosto);
+    const coluna = colunaDaFila(b);
     if (!b.slots.length || coluna == null) continue;
     if (!existe.has(coluna)) continue; // sem coluna: contado em foraDaGrade e mostrado em A conferir
     out.push({ id: b.id, tipo: 'fila', coluna, slots: b.slots, cor: COR_FILA[b.estado], atrasado: b.passaDoPrazo, fila: true, texto: texto(b.oc, b.setor, coluna, {}) });
@@ -374,5 +411,6 @@ export function montarDesenhos(agenda: Agenda, colunas: Coluna[]): Desenho[] {
       }
     }
   }
+  dividirBancada(out, new Set(colunas.filter((c) => c.tipo === 'bancada').map((c) => c.chave)));
   return out;
 }

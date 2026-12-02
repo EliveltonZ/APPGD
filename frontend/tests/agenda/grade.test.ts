@@ -62,16 +62,37 @@ test('colunas: montagem pela ordem, vago marcado, inativo sem peça escondido', 
   assert.equal(montagem[1].vago, true);
 });
 
-test('colunas: customização, depois Bancada (uma subcoluna por pessoa, por nome) e Sem Mont./Custom.', () => {
+test('colunas: customização, depois Bancada (uma coluna só, com as pessoas por nome) e Sem Mont./Custom.', () => {
   const d = dados();
   const { customizacao } = montarColunas(montarAgenda(d), d);
   assert.deepEqual(customizacao.map((c) => [c.nome, c.pessoa, c.grupo]), [
     ['C1', 'Pessoa 3', 'C'],
-    ['Bancada Livre', 'Pessoa 4', 'F'],
-    ['Bancada Livre', 'Pessoa 5', 'F'],
+    ['Bancada Livre', null, 'F'],
     ['Sem Mont./Custom.', null, 'F'],
   ]);
-  assert.equal(customizacao[1].chave, `${BANCADA}:4`);
+  assert.equal(customizacao[1].chave, `${BANCADA}`);
+  assert.deepEqual(customizacao[1].pessoas, ['Pessoa 4', 'Pessoa 5']);
+});
+
+test('Bancada: blocos de pessoas diferentes no mesmo trecho dividem a linha em faixas; fora disso, linha inteira', () => {
+  const d = dados({
+    pedidos: [
+      pedido(40, { montagem: ap('2026-11-24 08:00:00', null, 4) }), // Pessoa 4: 24/11 o dia todo e 25/11
+      pedido(41, { montagem: ap('2026-11-25 13:30:00', null, 5) }), // Pessoa 5: 25/11 à tarde
+    ],
+    estimativas: [est(40, 8), est(41, 2)],
+  });
+  const ag = montarAgenda(d);
+  const { montagem, customizacao } = montarColunas(ag, d);
+  const ds = montarDesenhos(ag, [...montagem, ...customizacao]);
+  const a = ds.find((x) => x.id === '40:M');
+  const b = ds.find((x) => x.id === '41:M');
+  assert.equal(a?.coluna, `${BANCADA}`);
+  assert.equal(b?.coluna, `${BANCADA}`);
+  const d24 = ag.cal.diaDe('2026-11-24'), d25 = ag.cal.diaDe('2026-11-25');
+  assert.equal(a?.faixas?.[d24], undefined); // 24/11 sozinho: linha inteira
+  assert.deepEqual(a?.faixas?.[d25], { i: 0, n: 2 });
+  assert.deepEqual(b?.faixas?.[d25], { i: 1, n: 2 });
 });
 
 test('colunas: posto inativo aparece quando tem peça na janela', () => {
@@ -110,14 +131,14 @@ test('desenhos: peça em andamento no posto de quem apontou, fila com par e cor 
   assert.equal(prod?.texto?.prazo, '15/12');
 });
 
-test('desenhos: peça na Bancada vai para a subcoluna da pessoa e mostra "fora" do quadro', () => {
+test('desenhos: peça na Bancada vai para a coluna da Bancada e mostra "fora" do quadro', () => {
   const d = dados({ pedidos: [pedido(20, { paineis: ap('2026-11-25 08:00:00', null, 4) })], estimativas: [est(20, 0, 2, 2)] });
   const ag = montarAgenda(d);
   const { montagem, customizacao } = montarColunas(ag, d);
   const ds = montarDesenhos(ag, [...montagem, ...customizacao]);
   const p = ds.find((x) => x.id.startsWith('20:C'));
   assert.ok(p);
-  assert.equal(p.coluna, `${BANCADA}:4`);
+  assert.equal(p.coluna, `${BANCADA}`);
   assert.ok(p.texto?.icones.includes('fora'));
   // Peça única (id "20:C") com só painéis começado: sem etiqueta de parte
   assert.equal(p.id, '20:C');

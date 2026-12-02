@@ -105,7 +105,16 @@ function BlocoAgendaBase({ desenho: b, indice, w, pw, linhas, selecionado, par }
         const topo = linhas.topo[r.dia];
         const altura = linhas.altura[r.dia];
         if (topo == null || altura == null) return null;
-        const cls = `${base}${primeiro ? " first" : ""}${ultimo ? " last" : ""}${selecionado ? " sel" : ""}${par ? " par" : ""}`;
+        // Bancada Livre: trecho que coincide com outra pessoa ocupa só a sua faixa da linha
+        let y0 = topo + (primeiro ? 3 : 0);
+        let y1 = topo + altura - (ultimo ? 3 : -1);
+        const f = b.faixas?.[r.dia];
+        if (f) {
+          const h = (y1 - y0) / f.n;
+          y0 += f.i * h;
+          y1 = y0 + h - (f.i < f.n - 1 ? 2 : 0);
+        }
+        const cls = `${base}${primeiro ? " first" : ""}${ultimo ? " last" : ""}${selecionado ? " sel" : ""}${par ? " par" : ""}${f ? " faixa-b" : ""}`;
         const comTexto = i === ti;
         return (
           <div
@@ -119,9 +128,9 @@ function BlocoAgendaBase({ desenho: b, indice, w, pw, linhas, selecionado, par }
             title={b.tipo === "mais" ? `Mais ${b.mais} blocos neste dia · clique para ver` : undefined}
             style={{
               left: indice * pw + r.q0 * w + 1,
-              top: topo + (primeiro ? 3 : 0),
+              top: y0,
               width: (r.q1 - r.q0 + 1) * w - 2,
-              height: altura - (primeiro ? 3 : 0) - (ultimo ? 3 : -1),
+              height: y1 - y0,
             }}
           >
             {comTexto && (b.tipo === "mais"

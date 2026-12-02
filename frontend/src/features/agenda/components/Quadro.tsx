@@ -14,8 +14,11 @@ function Cabecalho({ c }: { c: Coluna }) {
   if (c.tipo === "avulsas") {
     nome = <>{c.nome}</>;
     titulo = "Ambientes sem montagem e sem customização (lembretes no dia do prazo)";
-  } else if (c.tipo === "bancada" && c.pessoa == null) {
-    nome = <>{c.nome} <span className="oc">· nenhuma pessoa</span></>;
+  } else if (c.tipo === "bancada") {
+    // Como no protótipo: "Bancada Livre · 2 pessoas"; os nomes aparecem ao passar o mouse
+    const ps = c.pessoas ?? [];
+    nome = <>{c.nome} <span className="oc">· {ps.length === 0 ? "nenhuma pessoa" : ps.length === 1 ? "1 pessoa" : `${ps.length} pessoas`}</span></>;
+    titulo = `Pessoas: ${ps.join(", ") || "nenhuma"}${c.ativo ? "" : " · posto inativo (mostrado porque tem peça na agenda)"}`;
   } else {
     nome = <>{c.nome} - <span className="oc">{c.pessoa ?? "Vago"}</span></>;
   }
