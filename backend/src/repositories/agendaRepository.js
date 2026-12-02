@@ -19,9 +19,10 @@ const travarPostos = (transaction) =>
 
 const DIA_MS = 24 * 60 * 60 * 1000;
 
-// Colunas de apontamento (início/fim/responsável) das 7 etapas usadas pela Agenda
+// Colunas de apontamento (início/fim/responsável) das 7 etapas usadas pela Agenda,
+// mais as observações da produção (onde a Expedição descreve a pendência)
 const ETAPAS = ['corte', 'customizacao', 'coladeira', 'usinagem', 'montagem', 'paineis', 'acabamento'];
-const COLUNAS_PRODUCAO = ['ordemdecompra', ...ETAPAS.flatMap((e) => [`${e}inicio`, `${e}fim`, `${e}resp`])];
+const COLUNAS_PRODUCAO = ['ordemdecompra', ...ETAPAS.flatMap((e) => [`${e}inicio`, `${e}fim`, `${e}resp`]), 'observacoes'];
 
 // Pedidos de projeto ainda não entregues, ou com montagem/painéis/acabamento
 // concluídos nos últimos 30 dias.

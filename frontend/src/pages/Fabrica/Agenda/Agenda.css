@@ -284,6 +284,8 @@
 }
 .ag-dica .tchip.late { color: var(--late); border-color: color-mix(in srgb, var(--late) 40%, var(--line)); }
 .ag-dica .tpend { margin-top: 6px; padding: 5px 7px; border-radius: 6px; background: var(--warn-bg); font-size: 11.5px; white-space: normal; }
+/* Texto longo da pendência: até 4 linhas na caixa do mouse (o texto inteiro fica nos detalhes) */
+.ag-dica .tpend { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; }
 .ag-dica .tset {
   display: inline-flex; align-items: center; justify-content: center; min-width: 1.3em; height: 1.3em; padding: 0 2px;
   border-radius: 3px; font-size: .9em; line-height: 1; font-weight: 800; font-style: normal;
@@ -292,6 +294,7 @@
 .ag-dica .tfora { font-size: 11px; color: var(--muted); }
 .ag-dica .tcurtas { margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--line); font-size: 11.5px; }
 .ag-dica .tcurtas__t { font-weight: 700; color: var(--muted); }
+.ag-dica .muted { color: var(--muted); }
 .ag-dica .thint { margin-top: 6px; font-size: 10.5px; color: var(--muted); }
 
 /* ── Menu do botão direito ── */
@@ -341,6 +344,7 @@
   border-radius: 8px; padding: 7px 10px; margin: 8px 0; font-size: 12.5px; background: var(--accent-bg);
 }
 .ag-det .pend { background: var(--warn-bg); border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); border-radius: 8px; padding: 8px 10px; margin: 10px 0; font-size: 12.5px; }
+.ag-det .pend__txt { white-space: pre-wrap; overflow-wrap: anywhere; }
 .ag-det .pend b { color: var(--warn); }
 .ag-det .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .ag-det__tab { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 6px; }

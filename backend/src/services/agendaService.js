@@ -257,6 +257,10 @@ function montarResposta({ projetos, producao, estimativas, postos, postoUsuario,
       lote: p.lote,
       prazo: soData(p.dataentrega),
       pendencia: p.pendencia,
+      // Texto da pendência: as observações da produção, só quando a pendência está marcada
+      // (com a caixinha desmarcada a observação pode ser outra anotação). Vazio → null.
+      pendenciaTxt: p.pendencia && typeof prod?.observacoes === 'string' && prod.observacoes.trim()
+        ? prod.observacoes.trim() : null,
       previos: {
         corte: apontamento(prod, 'corte'),
         duplagem: apontamento(prod, 'customizacao'), // "customização" do sistema = duplagem

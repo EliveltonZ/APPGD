@@ -26,6 +26,8 @@ export interface PedidoAgenda {
   /** Prazo de entrega "AAAA-MM-DD". */
   prazo: string | null;
   pendencia: boolean | null;
+  /** O que é a pendência (observações da produção, só com a pendência marcada). */
+  pendenciaTxt?: string | null;
   previos: {
     corte: Apontamento;
     duplagem: Apontamento;

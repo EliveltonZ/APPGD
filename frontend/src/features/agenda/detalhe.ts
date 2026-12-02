@@ -234,6 +234,8 @@ export interface Dica {
   prazoLote?: string;
   chips: Chip[];
   pendencia: boolean;
+  /** Texto da pendência (null = marcada sem descrição). */
+  pendenciaTxt?: string | null;
   rodape?: string;
 }
 
@@ -309,6 +311,7 @@ export function dicaDe(agenda: Agenda, dados: Dados, id: string): Dica | null {
     chips,
     ...(curtas ? { curtas } : {}),
     pendencia: Boolean(ped?.pendencia),
+    pendenciaTxt: ped?.pendenciaTxt ?? null,
     rodape: '2 cliques: detalhes',
   };
 }
@@ -357,6 +360,8 @@ export interface Detalhe {
   pausa: boolean;
   par: { id: string; titulo: string; onde: string } | null;
   pendencia: boolean;
+  /** Texto da pendência (null = marcada sem descrição). */
+  pendenciaTxt: string | null;
   /** Serviços curtos agrupados neste bloco ("+N"). */
   agrupadas: Agrupada[];
   /** Texto de explicação (lembrete). */
@@ -389,6 +394,7 @@ export function detalheDe(agenda: Agenda, dados: Dados, id: string): Detalhe | n
     pausa: false,
     par: null,
     pendencia: Boolean(ped?.pendencia),
+    pendenciaTxt: ped?.pendenciaTxt ?? null,
     agrupadas: [],
     texto: null,
   };

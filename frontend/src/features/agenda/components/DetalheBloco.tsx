@@ -147,7 +147,12 @@ function Corpo({ det, podeEditar, onAbrir, onIrParaPar, onEditarEstimativa }: {
           <button type="button" onClick={() => onIrParaPar(det.id)}>Ir para o bloco</button>
         </div>
       )}
-      {det.pendencia && <div className="pend"><b>⚠ Pendência (expedição)</b></div>}
+      {det.pendencia && (
+        <div className="pend">
+          <b>⚠ Pendência (expedição)</b><br />
+          {det.pendenciaTxt ? <span className="pend__txt">{det.pendenciaTxt}</span> : <span className="muted">sem descrição na Expedição</span>}
+        </div>
+      )}
       {podeEditar && (
         <div className="btns">
           <button type="button" onClick={() => onEditarEstimativa(det.oc)}>Editar estimativa</button>

@@ -87,7 +87,9 @@ export function DicaBloco({ agenda, dados, ref }: Props) {
               {dica.curtas.map((c) => <div key={c} className="tl">{c}</div>)}
             </div>
           )}
-          {dica.pendencia && <div className="tpend"><b>⚠ Pendência</b> (expedição)</div>}
+          {dica.pendencia && (
+            <div className="tpend"><b>⚠ Pendência:</b> {dica.pendenciaTxt ?? <span className="muted">sem descrição na Expedição</span>}</div>
+          )}
           {dica.rodape && <div className="thint">{dica.rodape}</div>}
         </>
       )}

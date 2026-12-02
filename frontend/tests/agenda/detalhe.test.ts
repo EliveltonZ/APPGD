@@ -310,3 +310,18 @@ test('serviços curtos: mesmo cliente não se repete; mais de 3 vira "e mais N"'
   assert.equal(detalheDe(ag, d, '64:M')?.agrupadas.length, 4);
   assert.equal(detalheDe(ag, d, '64:M')?.agrupadas[0].cliente, null);
 });
+
+test('pendência: caixa do mouse e detalhes mostram o texto da Expedição; sem texto fica null', () => {
+  const d = dados({
+    pedidos: [
+      pedido(70, { pendencia: true, pendenciaTxt: 'Lateral danificada', montagem: ap('2026-11-24 08:00:00', null, 1) }),
+      pedido(71, { pendencia: true, pendenciaTxt: null, paineis: ap('2026-11-24 08:00:00', null, 3) }),
+    ],
+    estimativas: [est(70, 4), est(71, 0, 4)],
+  });
+  const ag = montarAgenda(d);
+  assert.equal(dicaDe(ag, d, '70:M')?.pendenciaTxt, 'Lateral danificada');
+  assert.equal(detalheDe(ag, d, '70:M')?.pendenciaTxt, 'Lateral danificada');
+  assert.equal(dicaDe(ag, d, '71:C')?.pendencia, true);
+  assert.equal(dicaDe(ag, d, '71:C')?.pendenciaTxt, null);
+});

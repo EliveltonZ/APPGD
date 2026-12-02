@@ -261,3 +261,18 @@ test('desdeInicio: posto fixo com passagem encerrada de outra pessoa depois do i
     outrasFechadas: [{ usuarioId: 8, ate: new Date('2026-11-22T12:00:00Z') }] });
   assert.deepEqual(b.criar, [{ usuarioId: 7, postoId: 2, desde: inicio }]);
 });
+
+test('montarResposta: texto da pendência vem das observações da produção, só com a pendência marcada', () => {
+  const base = { estimativas: [], postos: [], postoUsuario: [], usuarios: [], config: [], agora: new Date('2026-11-25T15:00:00Z') };
+  const proj = (oc, pendencia) => ({ ordemdecompra: oc, tblCliente: { name: 'Cliente Teste' }, ambiente: 'Cozinha', dataentrega: '2026-12-01', pendencia });
+  const r = s.montarResposta({
+    ...base,
+    projetos: [proj(1, true), proj(2, false), proj(3, true), proj(4, true)],
+    producao: [
+      { ordemdecompra: 1, observacoes: '  Lateral danificada, aguardando peça  ' },
+      { ordemdecompra: 2, observacoes: 'Anotação qualquer' },
+      { ordemdecompra: 3, observacoes: '   ' },
+    ],
+  });
+  assert.deepEqual(r.pedidos.map((p) => p.pendenciaTxt), ['Lateral danificada, aguardando peça', null, null, null]);
+});
