@@ -84,7 +84,6 @@ export function PartsModal({
   const [previewParts, setPreviewParts] = useState<PreviewPart[]>([]);
   const [bulkFalha, setBulkFalha] = useState("");
   const [bulkTipo, setBulkTipo] = useState("");
-  const [importing, setImporting] = useState(false);
   const [importFileName, setImportFileName] = useState("");
   const importFileRef = useRef<HTMLInputElement>(null);
 
@@ -167,7 +166,6 @@ export function PartsModal({
     e.target.value = "";
     if (!file) return;
     setImportFileName(file.name);
-    setImporting(true);
     try {
       const xml = await file.text();
       const resultado = await analisarXmlLogisticaTemp(xml);
@@ -181,8 +179,6 @@ export function PartsModal({
     } catch (err) {
       toast.error(getErrorMessage(err, "Erro ao processar o XML."));
       setPreviewParts([]);
-    } finally {
-      setImporting(false);
     }
   }
 
@@ -251,11 +247,11 @@ export function PartsModal({
           <Button
             variant="secondary"
             onClick={() => importFileRef.current?.click()}
-            disabled={importing}
+            disabled
             type="button"
           >
             <Upload size={14} />
-            {importing ? "Processando..." : "Escolher XML"}
+            Escolher XML
           </Button>
           <input
             ref={importFileRef}
