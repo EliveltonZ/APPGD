@@ -314,6 +314,18 @@ module.exports = function(sequelize, DataTypes) {
       defaultValue: false,
       field: 'fabrica_solicitacao_interna'
     },
+    agendaVer: {
+      type: DataTypes.BOOLEAN,
+      allowNull: true,
+      defaultValue: false,
+      field: 'agenda_ver'
+    },
+    agendaEditar: {
+      type: DataTypes.BOOLEAN,
+      allowNull: true,
+      defaultValue: false,
+      field: 'agenda_editar'
+    },
     crachaHash: {
       type: DataTypes.TEXT,
       allowNull: true,

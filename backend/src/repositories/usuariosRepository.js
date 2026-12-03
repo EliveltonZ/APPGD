@@ -19,6 +19,7 @@ const ACESSO_ATTRS = [
   'almoxarifadoEstoque', 'almoxarifadoBaixas', 'almoxarifadoNotaFiscal',
   'almoxarifadoAjuste', 'almoxarifadoVinculos',
   'estoqueReservar', 'comprasLancamentoAcessorios', 'fabricaSolicitacaoInterna',
+  'agendaVer', 'agendaEditar',
 ];
 
 // Converte instância Sequelize (camelCase) para plain object com chaves snake_case
@@ -72,6 +73,8 @@ function rowToSnake(r) {
     estoque_reservar:              r.estoqueReservar              ?? false,
     compras_lancamento_acessorios: r.comprasLancamentoAcessorios  ?? false,
     fabrica_solicitacao_interna:   r.fabricaSolicitacaoInterna    ?? false,
+    agenda_ver:                    r.agendaVer                    ?? false,
+    agenda_editar:                 r.agendaEditar                 ?? false,
   };
 }
 
@@ -163,6 +166,8 @@ async function atualizarAcessos(body) {
       estoqueReservar:             body.estoque_reservar              ?? false,
       comprasLancamentoAcessorios: body.compras_lancamento_acessorios ?? false,
       fabricaSolicitacaoInterna:   body.fabrica_solicitacao_interna   ?? false,
+      agendaVer:                   body.agenda_ver                    ?? false,
+      agendaEditar:                body.agenda_editar                 ?? false,
     },
     { where: { id: body.id } }
   );

@@ -455,6 +455,7 @@ Se qualquer requisição retorna **HTTP 401**, `api.ts` limpa o localStorage e r
 | **PCP** | `/fabrica/pcp` | `/api/pcp` | Painel de controle: liberação, lotes, iniciar produção, exportação |
 | **Produção** | `/fabrica/producao` | `/api/producao` | Estágios de produção por setor, materiais |
 | **Expedição** | `/fabrica/expedicao` | `/api/expedicao` | Conferência de volumes, acessórios, embalagem |
+| **Agenda de Produção** | `/fabrica/agenda` | `/api/agenda` | Fila de montagem/customização por posto, estimativas, postos e margem (ver seção abaixo) |
 | **Relatórios PCP** | `/fabrica/relatorios` | `/api/previsao` + `/api/status` | Previsão de entrega, status por projeto |
 | **Compras** | `/compras/*` | `/api/compras` + `/api/pendencias` | Registro e controle de compras e pendências |
 | **Logística** | `/logistica/*` | `/api/status` + `/api/previsao` | Status dos projetos, planejamento de entrega |
@@ -473,6 +474,17 @@ O módulo de assistências reutiliza um **Modal comum** (`features/assistencias/
 | Produção | `assistencias_producao` | false | false | true |
 | Logística | `assistencias_logistica` | false | true | false |
 | Qualidade | `assistencias_qualidade` | true | false | false |
+
+### Agenda de Produção (Etapa 1)
+
+Projeto e regras: `docs/superpowers/specs/2026-11-25-agenda-producao-design.md` · plano: `docs/superpowers/plans/2026-11-25-agenda-producao-etapa1.md` · protótipo aprovado: `docs/superpowers/specs/2026-11-25-agenda-prototipo.html`.
+
+- **Permissões:** `agenda_ver` (ler) e `agenda_editar` (gravar; menu oculto). Toda escrita usa `rp('agenda_editar')`.
+- **Tabelas** (todas com RLS): `tblAgendaPostos` (postos; desativados, nunca apagados), `tblAgendaPostoUsuario` (histórico de passagens: `desde` vazio = desde sempre, `ate` vazio = atual; índice único parcial = 1 posto atual por pessoa), `tblAgendaEstimativa` (quartos de dia por O.C.), `tblAgendaConfig` (`margem_dias`).
+- **Endpoints:** `GET /api/agenda` (dados brutos: pedidos, apontamentos, estimativas, postos, passagens, usuários, config) · `PUT /estimativas/:oc` · `POST /postos` · `PUT /postos/:id` · `PUT /postos/:id/pessoas` (trava `pg_advisory_xact_lock` + transação) · `PUT /config`. PUT de posto e de estimativa substituem o registro inteiro.
+- **Cálculo no navegador:** `frontend/src/features/agenda/engine/` é TypeScript puro (sem React, sem rede): calendário e feriados, leitura dos apontamentos (andamento/pausa/concluído, A conferir), fila "Mais cedo possível" com margem, busca. A tela (`pages/Fabrica/Agenda`, `features/agenda/components`) só desenha o resultado de `montarAgenda()`.
+- **Regras-chave:** o bloco apontado fica no posto em que a pessoa estava no **início** do apontamento; responsável 0 = ninguém; pedido sem data de entrega fica em "Sem estimativa"; nada some em silêncio (o que não tem lugar vai para "A conferir").
+- **Testes** (executor do próprio Node, sem dependência nova): `npm test -w backend` e `npm run test:agenda -w frontend`.
 
 ---
 

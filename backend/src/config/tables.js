@@ -104,6 +104,12 @@ const T = {
 
   // ── Impressão de crachás ──────────────────────────────────────────────────
   corSetor: { name: 'tblCorSetor', pk: 'setor' },
+
+  // ── Agenda de Produção ────────────────────────────────────────────────────
+  agendaPostos:       { name: 'tblAgendaPostos',       pk: 'id' },
+  agendaPostoUsuario: { name: 'tblAgendaPostoUsuario', pk: 'id' },
+  agendaEstimativa:   { name: 'tblAgendaEstimativa',   pk: 'ordemdecompra' },
+  agendaConfig:       { name: 'tblAgendaConfig',       pk: 'chave' },
 };
 
 module.exports = T;

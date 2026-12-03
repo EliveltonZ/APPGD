@@ -14,6 +14,10 @@ var _SolicitacaoComprasItens = require("./tblSolicitacaoComprasItens");
 var _SolicitacaoInterna      = require("./tblSolicitacaoInterna");
 var _KioskPin                = require("./tblKioskPin");
 var _CorSetor                = require("./tblCorSetor");
+var _AgendaPostos            = require("./tblAgendaPostos");
+var _AgendaPostoUsuario      = require("./tblAgendaPostoUsuario");
+var _AgendaEstimativa        = require("./tblAgendaEstimativa");
+var _AgendaConfig            = require("./tblAgendaConfig");
 var _Acessorios              = require("./tblAcessorios");
 var _Maquinas           = require("./tblMaquinas");
 var _TipoRequisicao     = require("./tblTipoRequisicao");
@@ -63,6 +67,10 @@ function initModels(sequelize) {
   var SolicitacaoInterna      = _SolicitacaoInterna(sequelize, DataTypes);
   var KioskPin                = _KioskPin(sequelize, DataTypes);
   var CorSetor                = _CorSetor(sequelize, DataTypes);
+  var AgendaPostos            = _AgendaPostos(sequelize, DataTypes);
+  var AgendaPostoUsuario      = _AgendaPostoUsuario(sequelize, DataTypes);
+  var AgendaEstimativa        = _AgendaEstimativa(sequelize, DataTypes);
+  var AgendaConfig            = _AgendaConfig(sequelize, DataTypes);
   var Acessorios              = _Acessorios(sequelize, DataTypes);
   var Maquinas           = _Maquinas(sequelize, DataTypes);
   var TipoRequisicao     = _TipoRequisicao(sequelize, DataTypes);
@@ -95,6 +103,8 @@ function initModels(sequelize) {
   var TipoContrato   = _TipoContrato(sequelize, DataTypes);
   var Usuario        = _Usuario(sequelize, DataTypes);
   var Vendedor       = _Vendedor(sequelize, DataTypes);
+
+  AgendaPostoUsuario.belongsTo(AgendaPostos, { as: "posto", foreignKey: "postoId" });
 
   Paradas.belongsTo(Maquinas,       { as: "maquina",    foreignKey: "id_maquina" });
   Paradas.belongsTo(TipoRequisicao, { as: "tipo",       foreignKey: "id_tipo"    });
@@ -206,6 +216,10 @@ function initModels(sequelize) {
     SolicitacaoInterna,
     KioskPin,
     CorSetor,
+    AgendaPostos,
+    AgendaPostoUsuario,
+    AgendaEstimativa,
+    AgendaConfig,
   };
 }
 module.exports = initModels;
